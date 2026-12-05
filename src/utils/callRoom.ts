@@ -1,4 +1,4 @@
-import { Capacitor } from '#src/lib/platform/legacyNative.ts';
+import { shareOrigin } from '#src/utils/shareOrigin.ts';
 import { inputSanitizerService } from '#src/services/inputSanitizerService.ts';
 import {
   type CallRoomLink,
@@ -101,15 +101,9 @@ export function roomLinkToken(link: CallRoomLink): string {
 export function formatRoomLink(
   link: CallRoomLink,
   base = document.baseURI,
-  native = Capacitor.isNativePlatform(),
+  native?: boolean,
 ): string {
-  const url = new URL(base);
-  const origin =
-    !native &&
-    ['http:', 'https:'].includes(url.protocol) &&
-    !url.hostname.endsWith('tauri.localhost')
-      ? url.origin
-      : 'https://anagram.chat';
+  const origin = shareOrigin(base, native) ?? 'https://anagram.chat';
   // A public entry page gives crawlers a call card; the capability stays client-side.
   return `${origin}/join/call.html#/call/${roomLinkToken(link)}`;
 }

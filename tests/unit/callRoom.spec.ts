@@ -1,3 +1,4 @@
+import { shareOrigin } from '#src/utils/shareOrigin.ts';
 import { type CallRoomLink, ROOM_PROTOCOL } from '#src/types/callRoom.ts';
 import {
   formatRoomLink,
@@ -46,6 +47,12 @@ describe('group call links and authenticated control payloads', () => {
     const requestUrl = new URL(web);
     requestUrl.hash = '';
     expect(requestUrl.href).toBe('https://chat.example/join/call.html');
+  });
+  it('shares the deployment origin for native builds and the current origin for web installs', () => {
+    expect(shareOrigin('http://tauri.localhost', true, 'https://slap.example/')).toBe('https://slap.example');
+    expect(shareOrigin('https://team.example', false, 'https://slap.example')).toBe('https://team.example');
+    expect(shareOrigin('tauri://localhost', true, '')).toBeUndefined();
+    expect(() => shareOrigin('tauri://localhost', true, 'https://user@slap.example/path')).toThrow();
   });
   it('rejects expired, malformed, oversized and unsafe relay links', () => {
     expect(parseRoomLink(roomLinkToken({ ...link, secret: 'short' }))).toBeNull();

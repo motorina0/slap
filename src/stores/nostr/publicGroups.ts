@@ -1,3 +1,4 @@
+import { shareOrigin } from '#src/utils/shareOrigin.ts';
 import { ClientEvent, nip19, type NostrEvent } from '#src/lib/nostr/client.ts';
 import { getEventHash } from 'nostr-tools';
 import { previewUrl } from '#src/utils/linkPreview.ts';
@@ -59,12 +60,7 @@ export function encodeRoomLink(room: RoomAddress): string {
   });
 }
 export function publicGroupShareLink(room: RoomAddress): string {
-  const base =
-    typeof location !== 'undefined' &&
-    /^https?:$/.test(location.protocol) &&
-    !location.hostname.endsWith('tauri.localhost')
-      ? location.origin
-      : 'https://anagram.chat';
+  const base = shareOrigin() ?? 'https://anagram.chat';
   return `${base}/join/chat.html#/public/${encodeRoomLink(room)}`;
 }
 // Cache only successful public-event proofs, not messages or account secrets.

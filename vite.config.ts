@@ -1,4 +1,5 @@
 import adapter from '@sveltejs/adapter-static';
+import { configuredShareOrigin } from './src/utils/shareOrigin.ts';
 import { readFileSync } from 'node:fs';
 const appVersion = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
@@ -61,6 +62,7 @@ export default defineConfig(({ command }) => ({
       APP_VERSION: appVersion,
       APP_BUNDLE_ID: buildId,
       APP_ENABLE_APP_SHELL: command === 'build',
+      APP_PUBLIC_ORIGIN: configuredShareOrigin(process.env.APP_PUBLIC_ORIGIN),
       APP_IROH_RELAY_URL: process.env.APP_IROH_RELAY_URL,
     }),
   },
