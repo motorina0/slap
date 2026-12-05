@@ -8,6 +8,7 @@
   export let closeLabel = 'Close dialog';
   export let busy = false;
   export let persistent = false;
+  export let fullScreenOnPhone = false;
   export let onclose: () => void;
   export let children: Snippet;
   function show(node: HTMLDialogElement) {
@@ -18,6 +19,7 @@
 
 <dialog
   class="modal"
+  class:phone-screen={fullScreenOnPhone}
   aria-label={label}
   use:portal
   use:show
@@ -48,5 +50,21 @@
   }
   dialog::backdrop {
     background: #0008;
+  }
+  @media (max-width: 767px) {
+    dialog.phone-screen[open] {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100dvh;
+      max-width: 100vw;
+      max-height: 100dvh;
+      box-sizing: border-box;
+      margin: 0;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      border: 0;
+      border-radius: 0;
+    }
+    .phone-screen :global(.ws.form) { flex: 1; min-height: 0; max-height: none; }
   }
 </style>

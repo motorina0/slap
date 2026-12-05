@@ -13,8 +13,8 @@
     toggle,
     workspaceNotice,
   } from '#src/lib/state/workspaces.ts';
-  import { fileInfo, download } from '#src/services/workspaceHistory.ts';
-  import { readFile } from '#src/services/workspaceFiles.ts';
+  import { fileInfo } from '#src/services/workspaceHistory.ts';
+  import EncryptedFile from './EncryptedFile.svelte';
   export let message: Message;
   export let room: Directory | undefined;
   $: file = fileInfo(message.text);
@@ -39,14 +39,7 @@
 </script>
 
 {#if !message.meta.deleted}
-  {#if file}<button
-      disabled={busy}
-      onclick={() =>
-        run(async () => {
-          const f = file!;
-          download(await readFile(f), f.name);
-        })}>Download encrypted file · {file.name} ({Math.ceil(file.bytes / 1024)} KiB)</button
-    >{/if}
+  {#if file}{#key message.text}<EncryptedFile {file} />{/key}{/if}
   {#if room && id && !message.meta.group_epoch_notice}
     {#if replyCount}<button
         class="reply-count"

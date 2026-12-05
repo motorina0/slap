@@ -1,5 +1,6 @@
+import { mediaTypeForName } from './workspaceFiles.ts';
 import { chatDataService, type MessageRow } from './chatDataService.ts';
-import { canPost, type Directory } from '#src/stores/nostr/workspace.ts';
+import { visibleAuthor, type Directory } from '#src/stores/nostr/workspace.ts';
 import type { Message, MessageMetadata } from '#src/types/chat.ts';
 import { rememberAccountDatabase } from '#src/utils/indexedDbStorage.ts';
 import { getPublicProfile } from '#src/lib/state/publicProfiles.ts';
@@ -11,6 +12,8 @@ export interface Filter {
   from: string;
   to: string;
   channel: string;
+  fileType: string;
+  activity: string;
 }
 export const blankFilter = (): Filter => ({
   view: 'Search',
@@ -19,6 +22,8 @@ export const blankFilter = (): Filter => ({
   from: '',
   to: '',
   channel: '',
+  fileType: '',
+  activity: '',
 });
 export const authorName = (key: string) => getPublicProfile(key)?.name || key.slice(0, 12);
 export function eventIds(row: MessageRow) {
@@ -57,13 +62,59 @@ export function fileInfo(text: string) {
   return null;
 }
 export const preview = (text: string) => fileInfo(text)?.name ?? text;
+
+export type SearchConversation = Directory | { id: string; name: string; access: 'dm' };
+export function attachmentTypes(row: MessageRow) {
+  const encrypted = fileInfo(row.message);
+  if (encrypted) return [mediaTypeForName(encrypted.name).split('/')[0] || 'document'];
+  return ((row.meta as MessageMetadata).attachments ?? []).map((a) => {
+    const type = a.mimeType?.split('/')[0];
+    return ['image', 'audio', 'video'].includes(type) ? type : 'document';
+  });
+}
+export function activityKinds(row: MessageRow, me: string, dm: boolean) {
+  const meta = row.meta as MessageMetadata;
+  const incoming = row.author_public_key !== me;
+  return [
+    ...(incoming && meta.mentions_me ? ['Mention'] : []),
+    ...(incoming && meta.reply?.authorPublicKey === me ? ['Reply'] : []),
+    ...(incoming && dm ? ['Direct message'] : []),
+    ...(!incoming && meta.reactions?.some((r) => r.reactorPublicKey !== me) ? ['Reaction'] : []),
+  ];
+}
+export function activityTime(row: MessageRow, me: string) {
+  let latest = row.created_at;
+  if (row.author_public_key === me)
+    for (const reaction of (row.meta as MessageMetadata).reactions ?? [])
+      if (reaction.reactorPublicKey !== me && reaction.createdAt && reaction.createdAt > latest)
+        latest = reaction.createdAt;
+  return latest;
+}
+export function activityLabel(row: MessageRow, me: string, dm: boolean) {
+  if (row.author_public_key !== me)
+    return [authorName(row.author_public_key), ...activityKinds(row, me, dm)].join(' · ');
+  const reactors = (row.meta as MessageMetadata).reactions ?? [];
+  return (
+    [
+      ...new Set(
+        reactors
+          .filter((r) => r.reactorPublicKey !== me)
+          .map((r) => authorName(r.reactorPublicKey)),
+      ),
+    ].join(', ') + ' reacted'
+  );
+}
 export async function searchHistory(
-  channels: Directory[],
+  channels: SearchConversation[],
   f: Filter,
   saved: string[],
   signal: AbortSignal,
+  me: string,
 ) {
   const result: MessageRow[] = [];
+  const time = (row: MessageRow) =>
+    f.view === 'Activity' ? activityTime(row, me) : row.created_at;
+  const newestFirst = (a: MessageRow, b: MessageRow) => time(b).localeCompare(time(a));
   for (const room of channels) {
     if (f.channel && room.id !== f.channel) continue;
     let batch = await chatDataService.listLatestMessages(room.id, 200);
@@ -72,7 +123,13 @@ export async function searchHistory(
       signal.throwIfAborted();
       for (const row of [...batch.rows].reverse()) {
         const meta = row.meta as MessageMetadata;
-        if (meta.deleted || !canPost(room, row.author_public_key)) continue;
+        if (meta.deleted || (room.access !== 'dm' && !visibleAuthor(room, row.author_public_key)))
+          continue;
+        if (f.fileType && !attachmentTypes(row).includes(f.fileType)) continue;
+        if (f.view === 'Activity') {
+          const activity = activityKinds(row, me, room.access === 'dm');
+          if (!activity.length || (f.activity && !activity.includes(f.activity))) continue;
+        }
         if (
           f.view === 'Files & links' &&
           !fileInfo(row.message) &&
@@ -83,7 +140,11 @@ export async function searchHistory(
         if (f.view === 'Mentions' && !meta.mentions_me) continue;
         if (f.view === 'Threads' && !meta.reply) continue;
         if (f.view === 'Saved' && !eventIds(row).some((key) => saved.includes(key))) continue;
-        if (f.view === 'Pins' && !eventIds(row).some((key) => room.pins.includes(key))) continue;
+        if (
+          f.view === 'Pins' &&
+          (room.access === 'dm' || !eventIds(row).some((key) => room.pins.includes(key)))
+        )
+          continue;
         if (f.view === 'Tasks' && !row.message.startsWith('Task · ')) continue;
         if (f.query && !preview(row.message).toLowerCase().includes(f.query.toLowerCase()))
           continue;
@@ -94,23 +155,27 @@ export async function searchHistory(
             .includes(f.author.toLowerCase())
         )
           continue;
-        if (f.from && Date.parse(row.created_at) < Date.parse(f.from + 'T00:00:00')) continue;
-        if (f.to && Date.parse(row.created_at) > Date.parse(f.to + 'T23:59:59.999')) continue;
+        if (f.from && Date.parse(time(row)) < Date.parse(f.from + 'T00:00:00')) continue;
+        if (f.to && Date.parse(time(row)) > Date.parse(f.to + 'T23:59:59.999')) continue;
         result.push(row);
-        if (++count === 100) break;
+        if (f.view !== 'Activity' && ++count === 100) break;
+      }
+      if (result.length > 100) {
+        result.sort(newestFirst);
+        result.length = 100;
       }
       if (!batch.has_more || count === 100) break;
       batch = await chatDataService.listMessagesBefore(room.id, batch.rows[0], 200);
     }
   }
-  return result.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100);
+  return result.sort(newestFirst).slice(0, 100);
 }
 export async function readThread(room: Directory, id: string) {
   const allowed = (row: MessageRow | null): row is MessageRow =>
     !!row &&
     row.chat_public_key === room.id &&
     !row.meta.deleted &&
-    canPost(room, row.author_public_key);
+    visibleAuthor(room, row.author_public_key);
   let root = await chatDataService.getMessageByEventIdOrEditReference(id);
   if (!allowed(root)) throw new Error('Load this message first.');
   const ancestors = new Set<number>();

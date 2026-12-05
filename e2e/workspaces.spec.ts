@@ -189,7 +189,8 @@ test('Slack history remains local and can be reopened from an encrypted export',
 test('workspace DM attachment reaches the intended recipient encrypted', async ({ browser }) => {
   const owner = await bootstrapUser(browser, TEST_ACCOUNTS.fileOwner);
   const peer = await bootstrapUser(browser, TEST_ACCOUNTS.fileRecipient);
-  const p = owner.page, q = peer.page;
+  const p = owner.page,
+    q = peer.page;
   try {
     await create(p, 'workspace', 'Book club');
     await button(p, 'Invite people').click();
@@ -200,11 +201,16 @@ test('workspace DM attachment reaches the intended recipient encrypted', async (
     await openRequests(q);
     await acceptFirstRequest(q, { publicKey: root });
     await p.locator('.person-row').filter({ hasNotText: '(you)' }).click();
-    await expect(p.getByTestId('chat-thread')).toHaveAttribute('data-chat-public-key', peer.session.publicKey);
+    await expect(p.getByTestId('chat-thread')).toHaveAttribute(
+      'data-chat-public-key',
+      peer.session.publicKey,
+    );
     const blobs = await useTestFileServer(p, q);
     await button(p, 'Encrypted file').click();
     await p.getByLabel('File', { exact: true }).setInputFiles({
-      name: 'reading-list.txt', mimeType: 'text/plain', buffer: Buffer.from('Meet by the library'),
+      name: 'reading-list.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Meet by the library'),
     });
     await button(p, 'Encrypt and send').click();
     await expect(p.getByRole('dialog')).toBeHidden();
@@ -215,8 +221,101 @@ test('workspace DM attachment reaches the intended recipient encrypted', async (
     const ready = q.waitForEvent('download');
     await q.getByRole('button', { name: /Download encrypted file · reading-list/ }).click();
     const file = await ready;
-    expect(await (await import('node:fs/promises')).readFile(await file.path(), 'utf8')).toBe('Meet by the library');
+    expect(await (await import('node:fs/promises')).readFile(await file.path(), 'utf8')).toBe(
+      'Meet by the library',
+    );
   } finally {
     await disposeUsers(owner, peer);
+  }
+});
+
+test('reopens downloaded workspace history without a relay and resyncs on reconnect', async ({
+  browser,
+}) => {
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.offlineReader);
+  const p = user.page;
+  try {
+    await create(p, 'workspace', 'Local Library');
+    await p.getByTestId('message-composer-input').fill('Board minutes are ready');
+    await button(p, 'Send message').click();
+    await expect(p.getByText('Board minutes are ready', { exact: true }).first()).toBeVisible();
+    const id = p.url().split('/').pop()!;
+    const account = user.session.publicKey;
+    await expect
+      .poll(() =>
+        p.evaluate(
+          async ({ account, id }) => {
+            const { readWorkspaceCache } = await import('/src/services/workspaceCache.ts');
+            const [event] = await readWorkspaceCache(account, [id + ':anagram-workspace-v1']);
+            return !!event?.sig && !event.content.includes('Local Library');
+          },
+          { account, id },
+        ),
+      )
+      .toBe(true);
+    let disconnected = true,
+      refused = 0;
+    await p.routeWebSocket(/^ws:\/\/127\.0\.0\.1:777[78]\//, (ws) => {
+      if (disconnected) {
+        refused++;
+        ws.close();
+      } else ws.connectToServer();
+    });
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await expect(p.getByRole('heading', { name: 'Local Library' })).toBeVisible();
+    await expect(p.getByText('Board minutes are ready', { exact: true }).first()).toBeVisible();
+    await expect.poll(() => refused).toBeGreaterThan(0);
+    disconnected = false;
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await expect(p.getByRole('heading', { name: 'Local Library' })).toBeVisible();
+    await p.getByTestId('message-composer-input').fill('Reconnected');
+    await button(p, 'Send message').click();
+    await expect(p.getByText('Reconnected', { exact: true }).first()).toBeVisible();
+    expect(user.browserErrors).toEqual([]);
+  } finally {
+    await disposeUsers(user);
+  }
+});
+
+test('channel topic, shared bookmarks and archived history survive reload', async ({ browser }) => {
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.channelLibrarian);
+  const p = owner.page;
+  try {
+    await create(p, 'workspace', 'Library team');
+    await create(p, 'channel', 'catalogue');
+    await p.locator('.ws.rail .grow').filter({ hasText: 'catalogue' }).click();
+    await p.getByTestId('message-composer-input').fill('Keep the original catalogue.');
+    await button(p, 'Send message').click();
+    await p.getByLabel('Settings for catalogue').click();
+    await p.getByLabel('Topic', { exact: true }).fill('Collection reviews');
+    await button(p, 'Save settings').click();
+    await expect(p.getByRole('dialog')).toBeHidden();
+    await expect(p.getByText('Collection reviews', { exact: true }).first()).toBeVisible();
+    await button(p, 'Bookmarks').click();
+    await p.getByLabel('Bookmark title').fill('Style guide');
+    await p.getByLabel('Web address').fill('https://example.org/guide');
+    await button(p, 'Add bookmark').click();
+    await expect(button(p, 'Style guide')).toBeVisible();
+    await button(p, 'Close dialog').click();
+    await p.getByLabel('Settings for catalogue').click();
+    await button(p, 'Archive channel').click();
+    await button(p, 'Confirm archive').click();
+    await expect(p.getByRole('dialog')).toBeHidden();
+    await p.reload();
+    await expect(p.getByText('Archived channel', { exact: true })).toBeVisible();
+    await expect(
+      p.getByText('Keep the original catalogue.', { exact: true }).first(),
+    ).toBeVisible();
+    await expect(p.getByTestId('message-composer-input')).toHaveCount(0);
+    await p.locator('.ws.rail').getByRole('button', { name: 'More', exact: true }).click();
+    await button(p, 'Browse channels').click();
+    await button(p, 'Restore #catalogue').click();
+    await expect(p.getByTestId('message-composer-input')).toBeVisible();
+    await button(p, 'Bookmarks').click();
+    await button(p, 'Remove Style guide').click();
+    await expect(button(p, 'Style guide')).toHaveCount(0);
+    expect(owner.browserErrors).toEqual([]);
+  } finally {
+    await disposeUsers(owner);
   }
 });

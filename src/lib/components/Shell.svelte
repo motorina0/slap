@@ -3,6 +3,23 @@
 
   let workspaceSidebar: WorkspaceSidebar;
   let dmOnly = false;
+  const workspaceLinks = [
+    { name: 'Home', icon: 'home' }, { name: 'DMs', icon: 'chat' },
+    { name: 'Activity', icon: 'bell' }, { name: 'Files', icon: 'files' },
+    { name: 'Later', icon: 'bookmark' }, { name: 'More', icon: 'more' },
+  ];
+  const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
+  $: currentDestination = $workspacePanel === 'Saved' ? 'Later' : $workspacePanel === 'Files & links'
+    ? 'Files' : $workspacePanel || (dmOnly ? 'DMs' : 'Home');
+  function goToDestination(name: string) {
+    if (name === 'Home' || name === 'DMs') {
+      dmOnly = name === 'DMs';
+      query = '';
+      mobileThread = false;
+      workspacePanel.set('');
+    } else if (name === 'More') workspaceSidebar?.more();
+    else workspacePanel.set(name === 'Files' ? 'Files & links' : name === 'Later' ? 'Saved' : name);
+  }
   $: teamView = !!workspace && $workspaceEnabled && section === 'chats';
   $: channelName = workspaceRoom?.id === workspace?.id ? 'general' : workspaceRoom?.name;
   $: workspaceDm = teamView && !publicLink && $state.selected?.type === 'user'
@@ -45,7 +62,7 @@
     saveDraft,
     flushPreferences,
   } from '#src/lib/state/workspaces.ts';
-  import { canPost, expandMentions } from '#src/stores/nostr/workspace.ts';
+  import { canPost, expandMentions, visibleAuthor } from '#src/stores/nostr/workspace.ts';
   import { fileInfo } from '#src/services/workspaceHistory.ts';
   import { STARTER_BOT } from '#src/constants/starterBot.ts';
   import { chatLinkTarget } from '#src/utils/chatLink.ts';
@@ -437,7 +454,7 @@
   $: eligible = $state.thread.items.filter(
     (message) =>
       !botCommands.hidden.has(message.id) &&
-      (!workspaceRoom || canPost(workspaceRoom, message.authorPublicKey)),
+      (!workspaceRoom || visibleAuthor(workspaceRoom, message.authorPublicKey)),
   );
   $: displayedMessages = orderThreadMessages(
     eligible.filter(
@@ -1512,6 +1529,18 @@
   onpointerup={() => (resizing = false)}
   onblur={() => (resizing = false)}
 />
+{#snippet workspaceDestinations(compact: boolean)}
+  {#each workspaceLinks as link}
+    {#if !compact || link.name !== 'Files'}
+      <button class:nav-rail__btn={compact}
+        class:current={currentDestination === link.name}
+        aria-current={currentDestination === link.name ? 'page' : undefined}
+        onclick={() => goToDestination(link.name)}>
+        <Icon name={link.icon} /><span>{link.name}</span>
+      </button>
+    {/if}
+  {/each}
+{/snippet}
 <svelte:head
   ><title>{unreadChats ? `(${unreadChats}) ` : ''}{$translate('app.name')}</title></svelte:head
 >
@@ -1536,7 +1565,7 @@
           ><Icon name="forward" /></button
         >
         <button class="omnisearch" onclick={() => workspacePanel.set('Search')}
-          ><Icon name="search" />Search {workspace.name}<kbd>⌘ K</kbd></button
+          ><Icon name="search" />Search {workspace.name}<kbd>{searchShortcut}</kbd></button
         >
       </div>
       <nav class="slap-nav" aria-label="Workspace shortcuts">
@@ -1548,26 +1577,7 @@
             workspaceSidebar?.switcher();
           }}>{workspace.name.slice(0, 2).toUpperCase()}</button
         >
-        <button
-          class:current={!dmOnly && !$workspacePanel}
-          onclick={() => {
-            dmOnly = false;
-            workspacePanel.set('');
-          }}><Icon name="home" />Home</button
-        >
-        <button
-          class:current={dmOnly}
-          onclick={() => {
-            dmOnly = true;
-            workspacePanel.set('');
-          }}><Icon name="chat" />DMs</button
-        >
-        <button onclick={() => workspacePanel.set('Mentions')}><Icon name="bell" />Activity</button>
-        <button onclick={() => workspacePanel.set('Files & links')}
-          ><Icon name="files" />Files</button
-        >
-        <button onclick={() => workspacePanel.set('Saved')}><Icon name="bookmark" />Later</button>
-        <button onclick={() => workspaceSidebar?.more()}><Icon name="more" />More</button>
+        {@render workspaceDestinations(false)}
         <button
           class="rail-bottom"
           aria-label="New message"
@@ -1732,6 +1742,8 @@
             {query}
             onopen={open}
             onperson={openAuthor}
+            onpreferences={() => nav('settings')}
+            onpeople={() => nav('contacts')}
             onnotify={(chat) => chatAction(chat, 'notifications')}
           />
         {/if}
@@ -1803,7 +1815,7 @@
       </div>
       <StartupHistory />
       <nav class="nav-rail" aria-label="Main navigation">
-        {#each ['chats', 'contacts', 'settings'] as item}<button
+        {#if teamView}{@render workspaceDestinations(true)}{:else}{#each ['chats', 'contacts', 'settings'] as item}<button
             class="nav-rail__btn"
             class:nav-rail__btn--active={section === item}
             aria-label={item}
@@ -1813,7 +1825,7 @@
               >{/if}{#if item === 'chats' && unreadChats}<span class="badge nav-badge"
                 >{unreadChats}</span
               >{/if}</button
-          >{/each}
+          >{/each}{/if}
       </nav>
     </aside>
     <!-- WAI-ARIA window splitter is a focusable separator with a value. -->
@@ -1843,6 +1855,7 @@
           items={$state.thread.items}
           room={publicLink ? undefined : workspaceRoom}
           {fileChat}
+          chats={$state.chats}
           onjump={async (row) => {
             const chat = chats.chats.find((c) => c.id === row.chat_public_key);
             if (chat) {
@@ -1890,6 +1903,16 @@
             goto('/chats');
           }}
         />
+      {:else if $workspaceEnabled && !$activeSpace && !routedChatId && section === 'chats' && (!$state.selected || $state.selected.publicKey === STARTER_BOT.publicKey)}
+        <section class="workspace-start">
+          <div>
+            <img src="/pwa/icon-192.png" width="64" height="64" alt="Slap" />
+            <h1>Bring your team together</h1>
+            <p>Create a private workspace for your team’s channels, files and conversations.</p>
+            <button class="start-primary" onclick={() => workspaceSidebar.newWorkspace()}>Create a workspace</button>
+            <button onclick={() => workspaceSidebar.joinWorkspace()}>Join with an invitation</button>
+          </div>
+        </section>
       {:else if $state.selected && section === 'chats'}
         <ThreadHeader
           name={workspaceRoom
@@ -1898,7 +1921,7 @@
               : '#' + workspaceRoom.name
             : selectedName}
           subtitle={workspaceRoom
-            ? workspaceRoom.about
+            ? workspaceRoom.topic || workspaceRoom.about
             : $state.selected.type === 'group'
               ? 'Private group'
               : 'Last active ' +
@@ -2129,8 +2152,7 @@
                   <span class="key-note"
                     ><Icon name="lock" />{message.meta.group_epoch_notice.epochNumber === 0
                       ? 'Channel encryption enabled'
-                      : 'Channel encryption keys updated'} · Epoch {message.meta.group_epoch_notice
-                      .epochNumber}</span
+                      : 'Channel encryption keys updated'}</span
                   >
                 {:else if !fileInfo(message.text)}
                   <MessageBody

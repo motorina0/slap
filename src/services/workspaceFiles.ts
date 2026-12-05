@@ -13,6 +13,29 @@ export interface SharedFile {
   iv: string;
 }
 
+const previewTypes = new Map(
+  Object.entries({
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    avif: 'image/avif',
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    opus: 'audio/ogg',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+  }),
+);
+export function mediaTypeForName(name: string) {
+  const dot = name.lastIndexOf('.');
+  return dot >= 0 ? (previewTypes.get(name.slice(dot + 1).toLowerCase()) ?? '') : '';
+}
+
 export async function shareFile(
   file: File,
   options: Parameters<typeof uploadBlossomBlob>[1],

@@ -23,7 +23,9 @@
     {@render children()}
   </div>
 {:else}
-  <ModalFrame {title} {busy} {onclose}>{@render children()}</ModalFrame>
+  <ModalFrame {title} {busy} {onclose} fullScreenOnPhone={title === 'Thread'}
+    >{@render children()}</ModalFrame
+  >
 {/if}
 
 <style>

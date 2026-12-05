@@ -1,4 +1,5 @@
 import type { Chat } from '#src/types/chat.ts';
+import { cacheWorkspaceEvent, readWorkspaceCache } from '#src/services/workspaceCache.ts';
 import type NostrClient from '#src/lib/nostr/client.ts';
 import {
   ClientEvent,
@@ -22,6 +23,9 @@ export interface Directory {
   teams: Record<string, string[]>;
   pins: string[];
   relays: string[];
+  topic?: string;
+  archived?: boolean;
+  bookmarks?: { title: string; url: string }[];
 }
 export interface Personal {
   pending?: { before: Directory[]; after: Directory[] };
@@ -45,6 +49,12 @@ const keys = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every(isKey) && new Set(v).size === v.length;
 const record = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === 'string');
+export function bookmarkUrl(value: string) {
+  const url = new URL(value);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
+    throw new Error('Enter a web link without embedded credentials.');
+  return url.href;
+}
 export function directory(value: unknown, id: string): Directory {
   const d = value as Directory;
   if (
@@ -64,6 +74,20 @@ export function directory(value: unknown, id: string): Directory {
     !record(d.teams) ||
     !Object.values(d.teams).every(keys) ||
     !strings(d.relays) ||
+    (d.topic !== undefined && typeof d.topic !== 'string') ||
+    (d.archived !== undefined &&
+      (typeof d.archived !== 'boolean' || (d.archived && d.access === 'workspace'))) ||
+    (d.bookmarks !== undefined &&
+      (!Array.isArray(d.bookmarks) ||
+        d.bookmarks.length > 30 ||
+        !d.bookmarks.every(
+          (b) =>
+            b &&
+            typeof b.title === 'string' &&
+            b.title.trim() &&
+            typeof b.url === 'string' &&
+            bookmarkUrl(b.url),
+        ))) ||
     !d.relays.every((url) => /^wss?:\/\//.test(url))
   )
     throw new Error('Invalid workspace directory.');
@@ -96,8 +120,11 @@ export function personal(value: unknown): Personal {
   }
   return p;
 }
-export function canPost(room: Directory, author: string) {
+export function visibleAuthor(room: Directory, author: string) {
   return !room.writers.length || author === room.owner || room.writers.includes(author);
+}
+export function canPost(room: Directory, author: string) {
+  return !room.archived && room.members.includes(author) && visibleAuthor(room, author);
 }
 export function desiredMembers(room: Directory, before: string[], after: string[]) {
   if (room.access === 'shared') return room.members;
@@ -148,14 +175,19 @@ export function workspaceTransport(deps: Dependencies) {
   const { client } = deps;
   const versions = new Map<string, { time: number; id: string }>();
   const address = (event: ClientEvent) => event.pubkey + ':' + event.tagValue('d');
-  function remember(event: ClientEvent) {
-    const old = versions.get(address(event));
+  function remember(account: string, event: ClientEvent, cache = true) {
+    const key = account + ':' + address(event);
+    const old = versions.get(key);
     if (
       old &&
       (old.time > event.created_at || (old.time === event.created_at && old.id < event.id))
     )
       return false;
-    versions.set(address(event), { time: event.created_at, id: event.id });
+    versions.set(key, { time: event.created_at, id: event.id });
+    if (cache && old?.id !== event.id)
+      void cacheWorkspaceEvent(account, address(event), event.rawEvent()).catch(() => {
+        // Storage quotas and private browsing can disable offline access.
+      });
     return true;
   }
   function check(account: string) {
@@ -186,7 +218,7 @@ export function workspaceTransport(deps: Dependencies) {
     value: unknown,
   ) {
     const author = (await signer.user()).pubkey;
-    const old = versions.get(author + ':' + label);
+    const old = versions.get(account + ':' + author + ':' + label);
     const event = new ClientEvent(client, {
       kind: 30078,
       created_at: Math.max(Math.floor(Date.now() / 1000), (old?.time ?? 0) + 1),
@@ -201,7 +233,7 @@ export function workspaceTransport(deps: Dependencies) {
     check(account);
     await event.publish(relaySet());
     check(account);
-    remember(event);
+    remember(account, event);
   }
   async function saveDirectory(account: string, room: Directory, creating = false) {
     if (
@@ -243,7 +275,7 @@ export function workspaceTransport(deps: Dependencies) {
   ) {
     const groups = new Map(chats.filter((c) => c.type === 'group').map((c) => [c.publicKey, c]));
     let live = true;
-    async function receive(event: ClientEvent) {
+    async function receive(event: ClientEvent, fromCache = false) {
       const label = event.tagValue('d');
       if (!event.verifySignature() || event.kind !== 30078 || !live) return;
       const chat = groups.get(event.pubkey);
@@ -253,7 +285,12 @@ export function workspaceTransport(deps: Dependencies) {
       try {
         payload = JSON.parse(await signer.decrypt(event.author, event.content, 'nip44'));
       } catch (error) {
-        if (label === DIRECTORY && live && deps.account() === account && remember(event))
+        if (
+          label === DIRECTORY &&
+          live &&
+          deps.account() === account &&
+          remember(account, event, !fromCache)
+        )
           onUnavailable(event.pubkey);
         if (label === PERSONAL) throw error;
         return;
@@ -267,14 +304,29 @@ export function workspaceTransport(deps: Dependencies) {
         return;
       if (label === PERSONAL) {
         const p = personal(payload.value);
-        if (remember(event)) onPersonal(p);
+        if (remember(account, event, !fromCache)) onPersonal(p);
       } else {
         const d = directory(payload.value, event.pubkey);
-        if (d.members.includes(account) && remember(event)) onRoom(d);
+        if (remember(account, event, !fromCache)) {
+          if (d.members.includes(account)) onRoom(d);
+          else onUnavailable(d.id);
+        }
       }
     }
     const filters = [{ kinds: [30078], authors: [account], '#d': [PERSONAL] }];
     const ids = [...groups.keys()];
+    const keys = [account + ':' + PERSONAL, ...ids.map((id) => id + ':' + DIRECTORY)];
+    async function restoreCached() {
+      for (let i = 0; live && deps.account() === account && i < keys.length; i += 16) {
+        const events = await readWorkspaceCache(account, keys.slice(i, i + 16));
+        await Promise.allSettled(
+          events.map((raw) => raw && receive(new ClientEvent(client, raw), true)),
+        );
+      }
+    }
+    void restoreCached().catch(() => {
+      /* The relay subscription also works without storage. */
+    });
     for (let i = 0; i < ids.length; i += 100)
       filters.push({ kinds: [30078], authors: ids.slice(i, i + 100), '#d': [DIRECTORY] });
     const sub = client.subscribe(

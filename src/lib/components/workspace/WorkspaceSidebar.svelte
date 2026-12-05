@@ -8,6 +8,12 @@
   export function newChannel() {
     show('New channel');
   }
+  export function newWorkspace() {
+    show('New workspace');
+  }
+  export function joinWorkspace() {
+    show('Join a workspace');
+  }
   export function switcher() {
     show('Switch workspace');
   }
@@ -64,6 +70,8 @@
   export let query = '';
   export let onopen: (chat: Chat) => Promise<void>;
   export let onperson: (key: string) => Promise<void>;
+  export let onpreferences: () => void;
+  export let onpeople: () => void;
   export let onnotify: (chat: Chat) => Promise<void>;
   const me = accountKey(),
     relays = useRelayStore(),
@@ -71,6 +79,7 @@
   let dialog = '',
     name = '',
     about = '',
+    topic = '',
     members = '',
     writers = '',
     team = '',
@@ -82,10 +91,27 @@
     busy = false;
   let access: Access = 'internal';
   let target: Directory | undefined;
+  let picked: string[] = [];
+  let personQuery = '';
   $: spaces = Object.values($rooms).filter((r) => r.access === 'workspace');
   $: space = $rooms[$activeSpace];
   $: chatById = new Map(chats.map((c) => [c.publicKey, c]));
   $: channels = space ? [space.id, ...space.channels].map((id) => $rooms[id]).filter(Boolean) : [];
+  $: candidates = target
+    ? [
+        ...new Set(
+          target.access === 'private'
+            ? (space?.members ?? [])
+            : chats.filter((c) => c.type === 'user').map((c) => c.publicKey),
+        ),
+      ]
+        .filter(
+          (k) =>
+            !target!.members.includes(k) &&
+            (authorName(k) + ' ' + k).toLowerCase().includes(personQuery.trim().toLowerCase()),
+        )
+        .slice(0, 12)
+    : [];
   $: sections = [
     ...new Set([
       'Favorites',
@@ -104,8 +130,11 @@
     teamMembers = '';
     name = room?.name ?? '';
     about = room?.about ?? '';
+    topic = room?.topic ?? '';
     access = view === 'New workspace' ? 'workspace' : 'internal';
     members = '';
+    picked = [];
+    personQuery = '';
     removed = [];
     writers = room?.writers.map(nostr.encodeNpub).join('\n') ?? '';
     servers = room?.relays.join('\n') ?? '';
@@ -148,7 +177,10 @@
     });
     if (target.owner !== me) return;
     const keys = await resolveKeys(writers);
-    if (keys.some((k) => !target!.members.includes(k)))
+    const latest = $rooms[target.id];
+    if (!latest || latest.owner !== me || me !== accountKey())
+      throw new Error('Reopen settings for this channel.');
+    if (keys.some((k) => !latest.members.includes(k)))
       throw new Error('Writers must belong to this channel.');
     const urls = servers
       .split(/\s+/)
@@ -159,12 +191,27 @@
           throw new Error('Invalid relay URL.');
         return u.href;
       });
-    await saveRoom({ ...target, name: name.trim(), about, writers: keys, relays: urls });
+    if (
+      latest.name !== target.name ||
+      latest.about !== target.about ||
+      latest.topic !== target.topic ||
+      latest.writers.join() !== target.writers.join() ||
+      latest.relays.join() !== target.relays.join()
+    )
+      throw new Error('The channel settings have changed. Reopen settings to review them.');
+    await saveRoom({
+      ...latest,
+      name: name.trim(),
+      about,
+      topic: topic.trim(),
+      writers: keys,
+      relays: urls,
+    });
   }
   let removed: string[] = [];
   async function membership() {
     if (!target) return;
-    const keys = await resolveKeys(members);
+    const keys = [...new Set([...picked, ...(await resolveKeys(members))])];
     if (target.access === 'private' && keys.some((k) => !space.members.includes(k)))
       throw new Error('Add these people to the workspace first.');
     const latest = $rooms[target.id];
@@ -201,18 +248,19 @@
       {/each}
     </nav>
   {/if}
-  <select
-    aria-label="Workspace"
-    value={$activeSpace}
-    onchange={(e) => run(() => choose(e.currentTarget.value))}
-  >
-    <option value="">Choose workspace</option>
-    {#each spaces as s}<option value={s.id}
-        >{s.name} ({[s.id, ...s.channels].reduce((n, k) => n + unread(k), 0)})</option
-      >{/each}
-  </select>
+  {#if spaces.length}<select
+      aria-label="Workspace"
+      value={$activeSpace}
+      onchange={(e) => run(() => choose(e.currentTarget.value))}
+    >
+      <option value="">Choose workspace</option>
+      {#each spaces as s}<option value={s.id}
+          >{s.name} ({[s.id, ...s.channels].reduce((n, k) => n + unread(k), 0)})</option
+        >{/each}
+    </select>{/if}
   <button onclick={() => show('New workspace')}>＋ New workspace</button>
   {#if !space}<button onclick={() => show('Open backup')}>Open workspace backup</button>{/if}
+  {#if !space}<button onclick={() => show('Join a workspace')}>Join a workspace</button>{/if}
   <button
     onclick={() => {
       dialog = '';
@@ -256,6 +304,7 @@
       {#each sections as section}
         {@const list = channels.filter(
           (c) =>
+            !c.archived &&
             matches(c.id === space.id ? 'general' : c.name) &&
             ($preferences.favorites.includes(c.id)
               ? 'Favorites'
@@ -350,7 +399,27 @@
     <div class="ws form">
       {#if error}<p role="alert">{error}</p>{/if}
       {#if dialog === 'Switch workspace'}{@render switchList()}
+      {:else if dialog === 'Join a workspace'}
+        <p>
+          Send your address to a teammate. When they invite you, open Invitations and requests and
+          accept the workspace.
+        </p>
+        <label
+          >Your invitation address<input
+            readonly
+            value={nostr.encodeNpub(me)}
+            onfocus={(e) => e.currentTarget.select()}
+          /></label
+        >
+        <button
+          class="primary"
+          onclick={() => run(() => navigator.clipboard.writeText(nostr.encodeNpub(me)))}
+          >Copy my address</button
+        >
       {:else if dialog === 'More'}
+        <button onclick={() => show('Browse channels')}
+          ><Icon name="search" />Browse channels</button
+        >
         {#each ['Files & links', 'Pins', 'Archive', 'Automations'] as view}<button
             onclick={() => {
               dialog = '';
@@ -361,9 +430,44 @@
         <button
           onclick={() => {
             dialog = '';
+            onpeople();
+          }}><Icon name="group" />People</button
+        >
+        <button
+          onclick={() => {
+            dialog = '';
+            onpreferences();
+          }}><Icon name="settings" />Preferences</button
+        >
+        <button
+          onclick={() => {
+            dialog = '';
             exitSpace();
           }}>All chats</button
         >
+      {:else if dialog === 'Archive channel' && target}
+        <p>
+          Archive #{target.name}? Members can still find and read its history in Browse channels.
+          Slap closes the composer until you restore the channel. Other clients can still publish.
+        </p>
+        <button
+          class="primary"
+          onclick={() => run(() => saveRoom({ ...$rooms[target!.id], archived: true }))}
+          >Confirm archive</button
+        >
+      {:else if dialog === 'Browse channels' && space}
+        <label>Find a channel<input bind:value={name} placeholder="Channel name" /></label>
+        {#each channels.filter((c) => (c.id === space.id ? 'general' : c.name)
+            .toLowerCase()
+            .includes(name.toLowerCase())) as c}
+          <button onclick={() => run(() => chooseChannel(c))}
+            >#{c.id === space.id ? 'general' : c.name}{c.archived ? ' · Archived' : ''}</button
+          >
+          {#if c.archived && c.owner === me}<button
+              onclick={() => run(() => saveRoom({ ...c, archived: false }))}
+              >Restore #{c.name}</button
+            >{/if}
+        {:else}<p>No matching channels.</p>{/each}
       {:else if dialog === 'Open backup'}<WorkspaceArchive
           channels={[]}
           space=""
@@ -447,16 +551,31 @@
         />
       {:else if dialog === 'Members' && target}
         <h3>Invite people to {target.name}</h3>
+        {#if candidates.length || personQuery || picked.length}
+          <label>Find people<input bind:value={personQuery} placeholder="Search by name" /></label>
+          {#each candidates as key}<label class="invite-choice">
+              <input
+                type="checkbox"
+                checked={picked.includes(key)}
+                onchange={() => (picked = toggle(picked, key))}
+              />
+              <Avatar publicKey={key} name={authorName(key)} size={24} />{authorName(key)}
+            </label>{/each}
+          {#if picked.length}<small>{picked.length} selected</small>{/if}
+        {/if}
         <label
           >Members<textarea
             rows="2"
-            placeholder="Paste a Nostr public key (npub) or address"
+            placeholder="Paste a teammate’s invitation address"
             bind:value={members}></textarea></label
         >
-        <small>Separate multiple addresses with commas or new lines. Only use public keys.</small>
+        <small
+          >Teammates can find their address under Join a workspace. Separate addresses with commas
+          or new lines.</small
+        >
         <button
           class="primary"
-          disabled={busy || (!members.trim() && !removed.length)}
+          disabled={busy || (!members.trim() && !removed.length && !picked.length)}
           onclick={() => run(membership)}
           >{busy
             ? 'Updating…'
@@ -517,12 +636,24 @@
               >Manage members</button
             >{/if}
           <label>Name<input bind:value={name} /></label>
-          <label>Description<textarea bind:value={about}></textarea></label>
           <label
-            >Announcement authors (npubs). Leave empty for all members. The owner can always post.<textarea
-              bind:value={writers}></textarea></label
+            >Topic<input
+              bind:value={topic}
+              maxlength="250"
+              placeholder="Shown in the channel header"
+            /></label
           >
-          <label>Recommended relays<textarea bind:value={servers}></textarea></label>
+          <label>Description<textarea bind:value={about}></textarea></label>
+          <details>
+            <summary>Advanced channel settings</summary><label
+              >Announcement authors (npubs). Leave empty for all members. The owner can always post.<textarea
+                bind:value={writers}></textarea></label
+            >
+            <label>Recommended relays<textarea bind:value={servers}></textarea></label>
+          </details>
+          {#if target.access !== 'workspace' && !target.archived}<button
+              onclick={() => show('Archive channel', target)}>Archive channel</button
+            >{/if}
         {:else}<p>{target.about}</p>
           <p>{target.relays.join(' ')}</p>{/if}
         <button

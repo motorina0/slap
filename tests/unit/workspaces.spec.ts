@@ -78,3 +78,19 @@ describe('Workspace boundaries', () => {
     await expect(readFile({ ...file, url: 'http://example.org' })).rejects.toThrow();
   });
 });
+
+describe('workspace directory cache', () => {
+  it('retains the newest envelope per account and resolves equal timestamps by event ID', async () => {
+    const { cacheWorkspaceEvent, readWorkspaceCache } =
+      await import('#src/services/workspaceCache.ts');
+    const key = c + ':anagram-workspace-v1';
+    const base = { pubkey: c, kind: 30078, tags: [], created_at: 4, content: 'encrypted', id: b };
+    await Promise.all([
+      cacheWorkspaceEvent(a, key, base),
+      cacheWorkspaceEvent(a, key, { ...base, created_at: 3 }),
+      cacheWorkspaceEvent(a, key, { ...base, id: a }),
+    ]);
+    expect((await readWorkspaceCache(a, [key]))[0]).toMatchObject({ created_at: 4, id: a });
+    expect(await readWorkspaceCache(b, [key])).toEqual([undefined]);
+  });
+});

@@ -18,13 +18,15 @@
     preferences,
     panel,
     threadId,
+    recentSearches,
     savePreferences,
     saveRoom,
     toggle,
     signals,
     workspaceNotice,
   } from '#src/lib/state/workspaces.ts';
-  import { canPost, type Directory } from '#src/stores/nostr/workspace.ts';
+  import { bookmarkUrl, canPost, type Directory } from '#src/stores/nostr/workspace.ts';
+  import { openExternalHttpUrl } from '#src/utils/externalLinks.ts';
   import { useNostrStore } from '#src/stores/nostrStore.svelte.ts';
   import { useMessageStore } from '#src/stores/messageStore.svelte.ts';
   import { useCallRoomStore } from '#src/stores/callRoomStore.ts';
@@ -38,14 +40,18 @@
     searchHistory,
     preview,
     asMessage,
+    activityLabel,
+    activityTime,
+    type SearchConversation,
   } from '#src/services/workspaceHistory.ts';
-  import type { Message } from '#src/types/chat.ts';
+  import type { Chat, Message } from '#src/types/chat.ts';
   import Archive from './WorkspaceArchive.svelte';
   import Automations from './Automations.svelte';
   export let showReplies = false;
   export let items: Message[];
   export let room: Directory | undefined;
   export let fileChat = '';
+  export let chats: Chat[];
   export let onjump: (row: MessageRow) => Promise<void>;
   export let onreply: (message: Message) => Promise<void>;
   const me = accountKey(),
@@ -61,9 +67,22 @@
     reply = '',
     file: File | undefined;
   let controller = new AbortController();
+  let bookmarkTitle = '',
+    bookmarkLink = '';
   let previous = '';
   $: space = $rooms[$activeSpace];
   $: channels = space ? [space.id, ...space.channels].map((id) => $rooms[id]).filter(Boolean) : [];
+  $: directs = chats
+    .filter((c) => c.type === 'user' && space?.members.includes(c.publicKey))
+    .map((c) => ({ id: c.id, name: authorName(c.publicKey), access: 'dm' as const }));
+  $: conversations = (
+    ['Search', 'Files & links', 'Activity', 'Mentions'].includes($panel)
+      ? [...channels, ...directs]
+      : channels
+  ) as SearchConversation[];
+  function conversationLabel(id: string) {
+    return $rooms[id] ? '#' + (id === space?.id ? 'general' : $rooms[id].name) : authorName(id);
+  }
   $: present = Object.values($signals).filter(
     (p) => p.group === room?.id && p.status !== 'hidden' && p.author !== me,
   );
@@ -74,6 +93,7 @@
     error = '';
     results = [];
     reply = '';
+    bookmarkTitle = bookmarkLink = '';
     file =
       $panel === 'Share encrypted file' && $attachment?.id === fileChat
         ? $attachment?.file
@@ -81,20 +101,23 @@
     if ($attachment) attachment.set(undefined);
     controller.abort();
     if (
-      [
-        'Search',
-        'Threads',
-        'Mentions',
-        'Saved',
-        'Pins',
-        'Tasks',
-        'Files & links',
-        'Thread',
-      ].includes($panel)
+      ['Activity', 'Threads', 'Mentions', 'Saved', 'Pins', 'Tasks', 'Files & links'].includes(
+        $panel,
+      )
     )
       void search();
   }
   let openThread = '';
+  let lastThread = '';
+  $: currentThread = $panel === 'Thread' ? room?.id + ':' + $threadId : '';
+  $: if (lastThread !== currentThread) {
+    lastThread = currentThread;
+    if (currentThread) {
+      controller.abort();
+      results = [];
+      reply = '';
+    }
+  }
   $: threadKey =
     $panel === 'Thread'
       ? $threadId + '|' + room?.id + '|' + items.length + '|' + items.at(-1)?.eventId
@@ -117,7 +140,7 @@
       busy = false;
     }
   }
-  async function search() {
+  async function search(remember = false) {
     controller.abort();
     controller = new AbortController();
     const signal = controller.signal;
@@ -126,14 +149,20 @@
       const rows =
         $panel === 'Thread' && room
           ? await readThread(room, $threadId)
-          : await searchHistory(channels, filter, $preferences.saved, signal);
-      if (!signal.aborted) results = rows;
+          : await searchHistory(conversations, filter, $preferences.saved, signal, me);
+      if (!signal.aborted) {
+        results = rows;
+        const query = filter.query.trim();
+        if (remember && $panel === 'Search' && query)
+          recentSearches.update((list) => [query, ...list.filter((q) => q !== query)].slice(0, 5));
+      }
     } catch (e) {
       if (!signal.aborted) error = String(e);
     }
   }
   async function send(target: Directory, text: string) {
-    if (!canPost(target, me) || me !== accountKey() || !text.trim())
+    const current = get(rooms)[target.id];
+    if (!current || !canPost(current, me) || me !== accountKey() || !text.trim())
       throw new Error('Cannot post to this channel.');
     if (!(await messages.sendMessage(target.id, text))) throw new Error('Message was not sent.');
   }
@@ -147,7 +176,8 @@
     panel.set('');
   }
   async function upload(target: string, selected: File) {
-    if (!target || target !== fileChat || me !== accountKey()) throw new Error('Conversation changed.');
+    if (!target || target !== fileChat || me !== accountKey())
+      throw new Error('Conversation changed.');
     const shared = await shareFile(selected, {
       serverUrl: nostr.getBlossomServerUrl(),
       signUploadAuthHeader: nostr.signBlossomUploadAuthHeader,
@@ -161,8 +191,16 @@
   }
   async function respond(row: MessageRow) {
     const message = asMessage(row, me);
-    if (!reply.trim() || !canPost($rooms[row.chat_public_key], me)) return;
-    await messages.sendMessage(row.chat_public_key, reply, {
+    const context = currentThread,
+      draft = reply;
+    if (
+      !reply.trim() ||
+      me !== accountKey() ||
+      room?.id !== row.chat_public_key ||
+      !canPost(room, me)
+    )
+      return;
+    const sent = await messages.sendMessage(row.chat_public_key, reply, {
       messageId: message.id,
       eventId: message.eventId,
       text: preview(message.text),
@@ -171,8 +209,25 @@
       authorPublicKey: message.authorPublicKey,
       sentAt: message.sentAt,
     });
-    reply = '';
+    if (!sent) throw new Error('Your reply was not sent. Try again.');
+    if (currentThread !== context) return;
+    if (reply === draft) reply = '';
     await search();
+  }
+  async function editBookmarks(remove?: string) {
+    const current = room && get(rooms)[room.id];
+    if (!current || current.owner !== me || me !== accountKey())
+      throw new Error('Only the channel owner can edit bookmarks.');
+    const links = current.bookmarks ?? [];
+    if (remove) {
+      await saveRoom({ ...current, bookmarks: links.filter((b) => b.url !== remove) });
+      return;
+    }
+    const url = bookmarkUrl(bookmarkLink.trim());
+    if (links.some((b) => b.url === url)) throw new Error('This link is already bookmarked.');
+    if (links.length >= 30) throw new Error('Remove a bookmark before adding another.');
+    await saveRoom({ ...current, bookmarks: [...links, { title: bookmarkTitle.trim(), url }] });
+    bookmarkTitle = bookmarkLink = '';
   }
   async function openResult(row: MessageRow) {
     const view = filter.view;
@@ -202,11 +257,12 @@
     <button onclick={() => channelPanel('Files & links')}><Icon name="files" />Files & links</button
     >
     <button onclick={() => channelPanel('Tasks')}><Icon name="check" />Tasks</button>
+    <button onclick={() => panel.set('Bookmarks')}><Icon name="bookmark" />Bookmarks</button>
     {#if canPost(room, me)}<button
         title="New task"
         aria-label="＋ Task"
         onclick={() => panel.set('New task')}><Icon name="add" /></button
-      >{:else}<span>Announcements only</span>{/if}
+      >{:else}<span>{room.archived ? 'Archived channel' : 'Announcements only'}</span>{/if}
     <button
       aria-pressed={showReplies}
       title="Toggle replies in the channel timeline"
@@ -221,7 +277,7 @@
   </div>
 {/if}
 {#if $panel}
-  <ModalFrame title={$panel} {busy} onclose={() => panel.set('')}>
+  <ModalFrame title={$panel === 'Saved' ? 'Later' : $panel} {busy} onclose={() => panel.set('')}>
     <div class="ws form">
       {#if error}<p role="alert">{error}</p>{/if}
       {#if $panel === 'Members' && room}
@@ -229,11 +285,30 @@
             <Avatar name={authorName(key)} publicKey={key} size={32} />{authorName(key)}
             {key === room.owner ? '· Owner' : ''}
           </div>{/each}
+      {:else if $panel === 'Bookmarks' && room}
+        {#each room.bookmarks ?? [] as entry}
+          <div class="line">
+            <button onclick={() => run(() => openExternalHttpUrl(entry.url))}>{entry.title}</button>
+            {#if room.owner === me}<button
+                aria-label={'Remove ' + entry.title}
+                onclick={() => run(() => editBookmarks(entry.url))}>Remove</button
+              >{/if}
+          </div>
+        {:else}<p>Keep the links your team uses in this channel.</p>{/each}
+        {#if room.owner === me}
+          <label>Bookmark title<input bind:value={bookmarkTitle} /></label>
+          <label>Web address<input type="url" bind:value={bookmarkLink} /></label>
+          <button
+            class="primary"
+            disabled={!bookmarkTitle.trim() || !bookmarkLink.trim() || busy}
+            onclick={() => run(() => editBookmarks())}>Add bookmark</button
+          >
+        {/if}
       {:else if $panel === 'Archive' && space}<Archive {channels} space={space.id} />
       {:else if $panel === 'Automations'}<Automations {channels} />
       {:else if $panel === 'Huddle' && room}
         <p>
-          Start an Iroh call and post its invitation in #{room.id === space?.id
+          Start a huddle and share its invitation in #{room.id === space?.id
             ? 'general'
             : room.name}. Anyone with the link can request entry. Up to six people can join.
         </p>
@@ -288,29 +363,65 @@
             style="width:auto;padding:0;overflow:visible"
             onsubmit={(e) => {
               e.preventDefault();
-              void search();
+              void search(true);
             }}
           >
+            {#if $panel === 'Activity'}
+              <label
+                >Show activity<select bind:value={filter.activity} onchange={() => void search()}>
+                  <option value="">All activity</option>
+                  {#each ['Mention', 'Reply', 'Reaction', 'Direct message'] as kind}<option
+                      >{kind}</option
+                    >{/each}
+                </select></label
+              >
+            {/if}
             <input
               aria-label="Search messages"
               placeholder="Search downloaded messages"
               bind:value={filter.query}
             />
-            <select aria-label="Channel" bind:value={filter.channel}
-              ><option value="">All channels</option>{#each channels as c}<option value={c.id}
-                  >{c.id === space?.id ? 'general' : c.name}</option
-                >{/each}</select
-            >
-            <input
-              aria-label="Author"
-              placeholder="Author name or public key"
-              bind:value={filter.author}
-            />
-            <div class="line">
-              <label>From<input type="date" bind:value={filter.from} /></label><label
-                >Through<input type="date" bind:value={filter.to} /></label
+            {#if $panel === 'Search' && !filter.query && $recentSearches.length}
+              <div class="recent-queries">
+                <small>Recent searches this session</small>
+                {#each $recentSearches as query}<button
+                    type="button"
+                    onclick={() => {
+                      filter.query = query;
+                      void search(true);
+                    }}>{query}</button
+                  >{/each}
+              </div>
+            {/if}
+            <details class="search-filters">
+              <summary>Filters</summary>
+              <label
+                >Conversation<select bind:value={filter.channel}>
+                  <option value="">All conversations</option>{#each conversations as c}<option
+                      value={c.id}>{conversationLabel(c.id)}</option
+                    >{/each}
+                </select></label
               >
-            </div>
+              <input
+                aria-label="Author"
+                placeholder="Author name or public key"
+                bind:value={filter.author}
+              />
+              <div class="line">
+                <label>From<input type="date" bind:value={filter.from} /></label><label
+                  >Through<input type="date" bind:value={filter.to} /></label
+                >
+              </div>
+              {#if $panel === 'Search' || $panel === 'Files & links'}<label
+                  >File type<select bind:value={filter.fileType}>
+                    <option value="">Any type</option><option value="image">Images</option><option
+                      value="audio">Audio</option
+                    ><option value="video">Video</option><option value="document"
+                      >Other files</option
+                    >
+                  </select></label
+                >{/if}
+            </details>
             <button class="primary">Search</button>
           </form>
         {/if}
@@ -340,20 +451,27 @@
           {:else}
             <button class="result" onclick={() => run(() => openResult(row))}
               ><small
-                >#{row.chat_public_key === space?.id
-                  ? 'general'
-                  : $rooms[row.chat_public_key]?.name} ·
-                {authorName(row.author_public_key)} · {new Date(
-                  row.created_at,
-                ).toLocaleString()}</small
-              >{preview(row.message).slice(0, 4000)}</button
+                >{conversationLabel(row.chat_public_key)} · {new Date(
+                  $panel === 'Activity' ? activityTime(row, me) : row.created_at,
+                ).toLocaleDateString()}</small
+              >
+              <strong
+                >{$panel === 'Activity'
+                  ? activityLabel(row, me, !$rooms[row.chat_public_key])
+                  : authorName(row.author_public_key)}</strong
+              >
+              <span>{preview(row.message).slice(0, 4000)}</span></button
             >
           {/if}{#if $panel === 'Tasks' && row.author_public_key === me && canPost($rooms[row.chat_public_key], me)}
             <button onclick={() => run(() => taskChange(row))}
               >{row.message.startsWith('Task · Open') ? 'Mark done' : 'Reopen'}</button
             >
           {/if}
-        {:else}<p>No matching messages loaded.</p>{/each}
+        {:else}<p class="workspace-empty">
+            {#if $panel === 'Saved'}Save a message using its bookmark to find it here later.{:else if $panel === 'Activity'}Mentions,
+              replies to you, reactions to your messages and workspace DMs appear here.{:else if $panel === 'Search' && !filter.query}Search
+              messages and files downloaded on this device.{:else}No matching messages loaded.{/if}
+          </p>{/each}
         {#if $panel === 'Thread' && results.length && room && canPost(room, me)}
           <div class="reply-box">
             <textarea

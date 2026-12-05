@@ -24,10 +24,12 @@ export const signals = writable<Record<string, Presence>>({});
 export const attachment = writable<{ id: string; file: File } | undefined>();
 export const panel = writable('');
 export const threadId = writable('');
+export const recentSearches = writable<string[]>([]);
 export const enabled = writable(false);
 export const accountKey = () => useNostrStore().getLoggedInPublicKeyHex() ?? '';
 const storageKey = (account: string) => 'anagram.workspaces.' + account;
 export function selectSpace(id: string) {
+  if (id !== get(activeSpace)) recentSearches.set([]);
   panel.set('');
   attachment.set(undefined);
   enabled.set(true);
@@ -35,6 +37,7 @@ export function selectSpace(id: string) {
   localStorage.setItem(storageKey(accountKey()), id);
 }
 export function exitSpace() {
+  recentSearches.set([]);
   panel.set('');
   attachment.set(undefined);
   enabled.set(false);
@@ -54,6 +57,7 @@ function report(error: unknown) {
   workspaceNotice.set(error instanceof Error ? error.message : String(error));
 }
 export function startAccount(account: string) {
+  recentSearches.set([]);
   attachment.set(undefined);
   threadId.set('');
   generation++;

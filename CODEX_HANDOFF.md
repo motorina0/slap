@@ -25,3 +25,7 @@ Workspace DMs now use the same encrypt-before-upload envelope as channels for th
 ## Live calls
 
 All nine live Chromium call scenarios passed across a suite run and a targeted rerun. Two and three generated identities exchanged decoded audio, video and shared screens over a local Iroh relay. Tests cover muting, camera selection, mobile and landscape controls, minimized calls, unanswered calls, playback recovery and leaving a room. The decoded-audio check reads the current MediaStream and verifies nonzero samples. The input devices and shared screen were synthetic. Physical devices and native packaging still need verification.
+
+## Workspace continuity and daily use
+
+The account-scoped offline directory cache keeps signed ciphertext and applies the same checks as relay deliveries. A browser test disconnects both test relay routes, reloads the team and its message history, reconnects and sends again. Updated clients support channel topics, owner-managed bookmarks and reversible archiving. Search includes team participants’ downloaded DMs and file types. Activity includes mentions, replies, reactions and direct messages. Phone navigation and full-screen threads, invitation address sharing, known-person selection and explicit encrypted media previews are implemented. The seven workspace and visual browser scenarios passed, including sharing files, removal, offline reload and restoring an archived channel. Type checking and all 1,561 unit tests passed.
