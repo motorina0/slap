@@ -4,7 +4,7 @@
   import { dismissOnBackdrop } from '#src/lib/actions/dismissOnBackdrop.ts';
   import Icon from './Icon.svelte';
   export let title: string;
-  export let label: string = title;
+  export let label: string | undefined = undefined;
   export let closeLabel = 'Close dialog';
   export let busy = false;
   export let persistent = false;
@@ -20,7 +20,7 @@
 <dialog
   class="modal"
   class:phone-screen={fullScreenOnPhone}
-  aria-label={label}
+  aria-label={label ?? title}
   use:portal
   use:show
   use:dismissOnBackdrop={() => {

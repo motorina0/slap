@@ -318,9 +318,20 @@ test('reopens downloaded workspace history without a relay and resyncs on reconn
     await expect(p.getByRole('heading', { name: 'Local Library' })).toBeVisible();
     await expect(p.getByText('Board minutes are ready', { exact: true }).first()).toBeVisible();
     await expect.poll(() => refused).toBeGreaterThan(0);
+    const connectionStatus = async () => {
+      await p.locator('.ws.rail').getByRole('button', { name: 'More', exact: true }).click();
+      await button(p, 'Connection status').click();
+      return p.getByRole('dialog', { name: 'Connection status' });
+    };
+    await expect(await connectionStatus()).toContainText('No servers connected');
+    await button(p, 'Close dialog').click();
     disconnected = false;
     await p.reload({ waitUntil: 'domcontentloaded' });
     await expect(p.getByRole('heading', { name: 'Local Library' })).toBeVisible();
+    await expect(await connectionStatus()).toContainText(/Connected to [1-9]/);
+    await button(p, 'Check for new messages').click();
+    await expect(button(p, 'Check for new messages')).toBeEnabled({ timeout: 30000 });
+    await button(p, 'Close dialog').click();
     await p.getByTestId('message-composer-input').fill('Reconnected');
     await button(p, 'Send message').click();
     await expect(p.getByText('Reconnected', { exact: true }).first()).toBeVisible();

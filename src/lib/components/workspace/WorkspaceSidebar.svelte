@@ -38,6 +38,7 @@
   };
 
   import WorkspaceArchive from './WorkspaceArchive.svelte';
+  import WorkspaceConnection from './WorkspaceConnection.svelte';
   import type { Chat } from '#src/types/chat.ts';
   import { useChatStore } from '#src/stores/chatStore.svelte.ts';
   import { GROUP_INVITE_REQUEST_TYPE } from '#src/stores/nostr/constants.ts';
@@ -546,6 +547,8 @@
               }),
             )}>Save status</button
         >
+      {:else if dialog === 'Connection status'}
+        <WorkspaceConnection />
       {:else if dialog === 'Keyboard shortcuts'}
         <dl>
           <dt>Search workspace</dt>
@@ -559,6 +562,7 @@
         </dl>
       {:else if dialog === 'More'}
         <button onclick={() => show('Set a status')}>Set a status</button>
+        <button onclick={() => show('Connection status')}>Connection status</button>
         <button onclick={() => show('Keyboard shortcuts')}>Keyboard shortcuts</button>
         <button
           onclick={() => {
