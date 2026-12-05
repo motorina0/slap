@@ -194,3 +194,6 @@ src-tauri/mobile-version.json
 mobile-assets/
 # Other
 bot-example/temp
+
+# Runtime state from retired standalone bot installations
+/bot-example/dad-jokes/data/

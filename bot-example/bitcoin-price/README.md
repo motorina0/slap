@@ -1,6 +1,6 @@
 # Bitcoin Price bot
 
-A standalone Node daemon that answers Anagram messages with the current Bitcoin price. It is based on the [Dad Jokes](../dad-jokes) example, so it works in DMs, private groups and public groups, and it talks to Anagram only through Nostr relays. No Anagram installation, browser, web server or database is needed.
+A standalone Node daemon that answers Anagram messages with the current Bitcoin price. It works in DMs, private groups and public groups, and it talks to Anagram only through Nostr relays. No Anagram installation, browser, web server or database is needed.
 
 The folder is self-contained: its dependencies, lockfile, configuration example, Nostr helpers, Anagram's inline keyboard validator (`botKeyboardProtocol.ts`, a copy of the one in the [poll](../poll) example) and [license](LICENSE) are all inside it. Copy it anywhere and run it from there.
 
@@ -120,7 +120,7 @@ To test against a local or self-hosted provider, set `PRICE_ALLOW_HTTP=1`. This 
 - Many users asking at once cause one provider request per cache period (unless `PRICE_CACHE_SECONDS=0`, see above). Failures are not retried for 10 seconds, so an outage cannot stall message handling.
 - Logs never contain the provider URL, since it may hold an API token.
 - Prices are informational. Do not use them to settle payments.
-- All the protections of the Dad Jokes bot apply: signed and encrypted messages are verified, replies are saved before sending and retried, duplicates and old messages are ignored, and relay hints from strangers cannot reach private networks.
+- Signed and encrypted messages are verified, replies are saved before sending and retried, duplicates and old messages are ignored, and relay hints from strangers cannot reach private networks.
 
 ## Keep it running
 
@@ -136,7 +136,7 @@ State is saved in `/var/lib/anagram-bitcoin-price`. Run one process per data dir
 
 ## Make it your own
 
-The bot is a copy of Dad Jokes with four changes. `reply()` in **bot.js** is now `async`, returns `{ text, keyboard }` (the keyboard may be `null`) and may return `null` to stay silent. The handlers await it before queueing a reply, and **price.js** and **commands.js** replace the joke collection. Change `priceReply()` in **commands.js** to answer something else. Keep `reply()` from throwing, because an error in a handler stops the bot. If your bot answers every message, keep it silent for replies so it cannot loop with another bot. Button presses arrive in `callback()` in **bot.js**; change what a press answers there, and keep the checks before it.
+`reply()` in **bot.js** is now `async`, returns `{ text, keyboard }` (the keyboard may be `null`) and may return `null` to stay silent. The handlers await it before queueing a reply, and **price.js** and **commands.js** handle price requests. Change `priceReply()` in **commands.js** to answer something else. Keep `reply()` from throwing, because an error in a handler stops the bot. If your bot answers every message, keep it silent for replies so it cannot loop with another bot. Button presses arrive in `callback()` in **bot.js**; change what a press answers there, and keep the checks before it.
 
 ## Checks
 
@@ -145,7 +145,7 @@ npm run check   # syntax only, instant
 npm test        # full suite, about two minutes
 ```
 
-Tests use mocked or local providers and never contact mempool.space. They cover price parsing and validation, caching, request sharing, stale fallback, URL and private-address rules, command parsing, provider failures in DMs, private groups and public groups, buttons (cards, private answers, replays, expiry and authorization in every chat type), and everything the Dad Jokes tests cover. When this folder is inside the Anagram repository, the optional browser test drives the real client. From the repository root, with Chromium installed:
+Tests use mocked or local providers and never contact mempool.space. They cover price parsing and validation, caching, request sharing, stale fallback, URL and private-address rules, command parsing, provider failures in DMs, private groups and public groups, buttons (cards, private answers, replays, expiry and authorization in every chat type). When this folder is inside the Anagram repository, the optional browser test drives the real client. From the repository root, with Chromium installed:
 
 ```sh
 npm run test:e2e:local -- --config bot-example/bitcoin-price/playwright.config.js

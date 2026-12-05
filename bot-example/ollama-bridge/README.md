@@ -150,7 +150,7 @@ All settings are in `.env.example` with comments. The most important:
 | `MAX_QUEUE`              | `10`                     | Questions waiting for the model; more get "busy"       |
 | `SYSTEM_PROMPT`          | _(built-in)_             | Persona/instructions; users cannot change it from chat |
 
-Identity and relay settings (`NSEC`, `NAME`, `RELAYS`, `DATA_DIR`, `PICTURE_URL`, `NIP05`) work like in the dad-jokes example.
+Configure the bot identity and relays with `NSEC`, `NAME`, `RELAYS`, `DATA_DIR`, `PICTURE_URL` and `NIP05`.
 
 ## Security
 
@@ -211,8 +211,8 @@ Back up `state.json` while the bot is stopped: it contains the bot's **nsec** an
 - **commands.js** — commands, mention handling, answer formatting, user-facing errors, and the button keyboard (`KEYBOARD`, `BUTTONS`).
 - **access.js / config.js** — allowlists and environment validation.
 - **bot.js** — access, limits and the generation queue in `handle()` and `generate()`; button presses in `callback()`; startup, outbox and relays.
-- **direct-messages.js / private-groups.js / public-groups.js** — Nostr protocol handling (NIP-17, NIP-171, NIP-C7), the same as the dad-jokes example plus allowlist checks.
-- **runtime.js** — identity, state file, encryption and relay connections, copied from dad-jokes. The state file also stores when each allowlist entry was granted (`grants`), the replies with buttons (`cards`) and the answers to presses (`callbacks`).
+- **direct-messages.js / private-groups.js / public-groups.js** — Nostr protocol handling (NIP-17, NIP-171, NIP-C7) with allowlist checks.
+- **runtime.js** — identity, state file, encryption and relay connections. The state file also stores when each allowlist entry was granted (`grants`), the replies with buttons (`cards`) and the answers to presses (`callbacks`).
 - **botKeyboardProtocol.ts** — Anagram's inline keyboard validator, a copy of the one in the [poll](../poll) example and in the app.
 
 ## Checks
