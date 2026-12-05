@@ -151,7 +151,7 @@ for (const userAgent of ['iPhone', 'Macintosh']) {
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/settings/notifications');
-    await expect(page.getByTestId('ios-notifications-info')).toContainText('Keep Anagram open');
+    await expect(page.getByTestId('ios-notifications-info')).toContainText('Keep Slap open');
     await expect(page.getByTestId('settings-notifications-toggle')).toHaveCount(0);
     expect(errors).toEqual([]);
   });

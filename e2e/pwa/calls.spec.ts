@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { expectAudible } from '../fixtures/call-audio';
 import { test, expect, firefox, type Page } from '@playwright/test';
 import {
   generateSecretKey,
@@ -12,7 +14,12 @@ import { finishOnboarding } from '../auth-helpers';
 test.use({
   launchOptions: {
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    args: [
+      '--ignore-certificate-errors',
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      `--use-file-for-fake-audio-capture=${path.resolve('e2e/fixtures/call-tone.wav')}`,
+    ],
   },
 });
 
@@ -22,10 +29,7 @@ for (const scenario of [
   'missing relay acknowledgements',
 ])
   test(`production direct call plays audio with ${scenario}`, async ({ browser, baseURL }) => {
-    test.skip(
-      process.env.ANAGRAM_LIVE_CALL_TEST !== '1',
-      'Requires public Iroh relay connectivity.',
-    );
+    test.skip(process.env.ANAGRAM_LIVE_CALL_TEST !== '1', 'Requires an available Iroh relay.');
     test.setTimeout(90000);
     const splitInbox = scenario === 'separate inbox and outbox relays';
     let dropAcknowledgements = false;
@@ -80,7 +84,7 @@ for (const scenario of [
       : null;
     const contexts = await Promise.all(
       [browser, firefoxBrowser ?? browser].map((browser) =>
-        browser.newContext({ permissions: ['microphone', 'camera'] }),
+        browser.newContext({ permissions: ['microphone', 'camera'], ignoreHTTPSErrors: true }),
       ),
     );
     const pages: Page[] = [];
@@ -159,17 +163,7 @@ for (const scenario of [
       await b.getByTestId('call-accept').click();
       for (const page of pages) {
         await expect(page.getByTestId('call-status')).toHaveText(/^\d+:\d+$/, { timeout: 35000 });
-        await expect
-          .poll(
-            () =>
-              page
-                .locator('audio')
-                .evaluateAll((elements) =>
-                  elements.some((element) => element.buffered.length > 0 && !element.error),
-                ),
-            { timeout: 15000 },
-          )
-          .toBe(true);
+        await expectAudible(page);
       }
       // Exercise several heartbeat intervals and sustained decoding, not just setup.
       for (const page of pages) {

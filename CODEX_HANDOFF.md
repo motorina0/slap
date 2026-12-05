@@ -8,11 +8,11 @@ Slap is an independent, web/PWA-first team chat application based on LNbits Anag
 
 ## Develop and verify
 
-Use Node 24, run `npm ci`, then `npm run dev`. The app listens on http://127.0.0.1:5190. Run `npm run check`, `npm run test:unit` and `npm run build`. Playwright starts its own loopback relays. Run `npm run test:e2e:local -- e2e/workspaces.spec.ts`. Set `SLAP_PREVIEW` to a directory to enable the preview scenario. The standalone workspace bot uses its own lockfile and `npm ci && npm test` in bot-example/workspace. Native and live media require separate verification.
+Use Node 24, run `npm ci`, then `npm run dev`. The app listens on http://127.0.0.1:5190. Run `npm run check`, `npm run test:unit` and `npm run build`. Playwright starts its own loopback relays. Run `npm run test:e2e:local -- e2e/workspaces.spec.ts`. Set `SLAP_PREVIEW` to a directory to enable the preview scenario. The standalone workspace bot uses its own lockfile and `npm ci && npm test` in bot-example/workspace. For live calls point the test build at the isolated Iroh relay and set `ANAGRAM_LIVE_CALL_TEST=1`. Physical-device validation is separate.
 
 ## Restore results and priorities
 
-The restored commit passed type checking, two bot checks and all four workspace/preview browser scenarios on Node 24. Baseline unit testing exposed a generated TypeScript config race during package installation and a macOS temporary-path alias in the AppImage test. Chromium requires a process-launch permission on this host. See [the feature matrix](docs/slack-parity.md) for audited behavior, limits, priorities and tests. Current priorities are encrypted workspace DM attachments, safe thread replies, simpler invitations, activity/search and mobile threads. Prior session results are historical.
+The restored commit passed type checking, two bot checks and all four workspace/preview browser scenarios on Node 24. Baseline unit testing exposed a generated TypeScript config race during package installation and a macOS temporary-path alias in the AppImage test. Chromium requires a process-launch permission on this host. See [the feature matrix](docs/slack-parity.md) for audited behavior, limits, priorities and tests. The milestones below record subsequent implementation and verification.
 
 ## Node 24 verification
 
@@ -24,7 +24,7 @@ Workspace DMs now use the same encrypt-before-upload envelope as channels for th
 
 ## Live calls
 
-All nine live Chromium call scenarios passed across a suite run and a targeted rerun. Two and three generated identities exchanged decoded audio, video and shared screens over a local Iroh relay. Tests cover muting, camera selection, mobile and landscape controls, minimized calls, unanswered calls, playback recovery and leaving a room. The decoded-audio check reads the current MediaStream and verifies nonzero samples. The input devices and shared screen were synthetic. Physical devices and native packaging still need verification.
+All nine live Chromium call scenarios passed across a suite run and a targeted rerun. Two and three generated identities exchanged decoded audio, video and shared screens over a local Iroh relay. Tests cover muting, camera selection, mobile and landscape controls, minimized calls, unanswered calls, playback recovery and leaving a room. The decoded-audio check reads the current MediaStream and verifies nonzero samples. The input devices and shared screen were synthetic. Physical devices and signed native packages still need verification.
 
 ## Workspace continuity and daily use
 
@@ -32,7 +32,7 @@ The account-scoped offline directory cache keeps signed ciphertext and applies t
 
 ## Production PWA
 
-The production web build and bundled Iroh integrity check passed. All 20 default PWA scenarios passed, including offline navigation, saved private history and signed-out account cleanup. Three opt-in production media scenarios require their own relay configuration. Social cards now carry Slap branding and load their image from the installation’s own origin. The standalone workspace bot also started successfully with a temporary identity, empty rules and a loopback relay.
+The production web build and bundled Iroh integrity check passed. All 20 default PWA scenarios passed, including offline navigation, saved private history and signed-out account cleanup. All three opt-in production call scenarios also passed against the isolated Iroh relay, including asymmetric relay lists and missing publish acknowledgements. Social cards now carry Slap branding and load their image from the installation’s own origin. The standalone workspace bot also started successfully with a temporary identity, empty rules and a loopback relay.
 
 ## Conversations, links and huddles
 
@@ -41,3 +41,7 @@ Workspace DMs use the same timeline, threads and Later actions as channels. Foll
 ## Visual evidence
 
 The [gallery](docs/screenshots/README.md) contains 18 captures. It includes the welcome screen, channel and DM timelines, Activity, Later, search, channel management, desktop and phone threads, a tablet viewport, both themes and live screen sharing. Review found cramped invitation fields, a mobile thread header spacing problem and inconsistent DM styling. Those changes were applied and the gallery was regenerated. Captures contain generated test identities and fictional conversations.
+
+## Browser and native checks
+
+The related browser suite exercised authentication, reconnects, clipboard attachments, layouts and themes. Four failures came from a Linux-only paste shortcut or a stale Anagram label. The corrected cases passed on macOS, including simulated iOS keyboard and safe-area behavior. The macOS Rust check and unsigned debug binary build passed with the installed stable toolchain and locked dependencies. The prescribed Nix shell on this Mac cannot load its Linux WebKitGTK dependency. Signed packages, native UI operation, hardware media devices and mobile push delivery remain unverified.

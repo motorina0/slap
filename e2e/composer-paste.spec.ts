@@ -25,7 +25,7 @@ test('existing image paste opens upload confirmation in private and public chats
       });
       const input = page.getByTestId('message-composer-input');
       await input.fill('Draft kept while pasting');
-      await input.press('Control+v');
+      await input.press('ControlOrMeta+v');
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
       await expect(dialog).toContainText('image.png');
@@ -44,7 +44,7 @@ test('existing image paste opens upload confirmation in private and public chats
     await pasteImage();
     await page.evaluate(() => navigator.clipboard.writeText(' plain text'));
     const input = page.getByTestId('message-composer-input');
-    await input.press('Control+v');
+    await input.press('ControlOrMeta+v');
     await expect(input).toHaveValue('Draft kept while pasting plain text');
     expect(user.browserErrors).toEqual([]);
   } finally {
@@ -82,7 +82,7 @@ test('Linux native fallback opens the existing confirmation without sending', as
     await openDirectChatFromIdentifier(page, user.session.npub, 'My Self');
     const input = page.getByTestId('message-composer-input');
     await input.fill('Native caption');
-    await input.press('Control+v');
+    await input.press('ControlOrMeta+v');
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
     await expect(dialog).toContainText('image.png');
@@ -90,7 +90,7 @@ test('Linux native fallback opens the existing confirmation without sending', as
     await expect(input).toHaveValue('Native caption');
     await expect(page.getByTestId('message-bubble')).toHaveCount(0);
     await page.evaluate(() => navigator.clipboard.writeText(' plus text'));
-    await input.press('Control+v');
+    await input.press('ControlOrMeta+v');
     await expect(input).toHaveValue('Native caption plus text');
     await expect(dialog).toHaveCount(0);
     expect(user.browserErrors).toEqual([]);
