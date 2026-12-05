@@ -13,3 +13,7 @@ Use Node 24, run `npm ci`, then `npm run dev`. The app listens on http://127.0.0
 ## Restore results and priorities
 
 The restored commit passed type checking, two bot checks and all four workspace/preview browser scenarios on Node 24. Baseline unit testing exposed a generated TypeScript config race during package installation and a macOS temporary-path alias in the AppImage test. Chromium requires a process-launch permission on this host. See [the feature matrix](docs/slack-parity.md) for audited behavior, limits, priorities and tests. Current priorities are encrypted workspace DM attachments, safe thread replies, simpler invitations, activity/search and mobile threads. Prior session results are historical.
+
+## Node 24 verification
+
+The root and workspace bot use the patched ws 8.23.1 dependency. Fresh installation and type checking succeeded. All 1,560 baseline unit tests pass with a standalone SvelteKit sync and canonical temporary paths on macOS. Historical example bots retain their upstream lockfiles.
