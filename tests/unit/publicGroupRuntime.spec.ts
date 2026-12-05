@@ -2177,6 +2177,7 @@ it('absorbs a five-relay catch-up burst without disconnecting and preserves each
       key,
     ),
   );
+  const pages = vi.spyOn(PublicGroupData.prototype, 'inboxPage');
   const writes = vi.spyOn(PublicGroupData.prototype, 'putMany');
   for (let replica = 0; replica < 5; replica++)
     for (const event of events)
@@ -2191,13 +2192,16 @@ it('absorbs a five-relay catch-up burst without disconnecting and preserves each
     true,
   );
   expect(writes.mock.calls.every(([, events]) => events.length <= 64)).toBe(true);
-  const reader = new PublicGroupData(getPublicKey(key));
-  await vi.waitFor(async () => expect(await reader.inboxPage(group.address)).toEqual([]));
-  // The idle worker must not poll IndexedDB continuously.
-  const pages = vi.spyOn(PublicGroupData.prototype, 'inboxPage');
+  // The worker yields after acknowledging a batch, then reads once more to detect an empty
+  // journal. An independent database reader could see that empty journal before the worker.
+  await vi.waitFor(async () => {
+    const lastRead = pages.mock.results.at(-1);
+    expect(lastRead?.type).toBe('return');
+    expect(await lastRead?.value).toEqual([]);
+  });
+  pages.mockClear();
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(pages).not.toHaveBeenCalled();
-  await reader.close();
 });
 
 it('batches more than 256 actions during slow storage without dropping the connection', async () => {
