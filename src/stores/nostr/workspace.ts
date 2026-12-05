@@ -32,6 +32,7 @@ export interface Personal {
   favorites: string[];
   categories: Record<string, string>;
   saved: string[];
+  followed?: string[];
   drafts: Record<string, string>;
   quiet: boolean;
   status: 'online' | 'away' | 'busy' | 'hidden';
@@ -99,6 +100,7 @@ export function personal(value: unknown): Personal {
     !p ||
     !keys(p.favorites) ||
     !strings(p.saved) ||
+    (p.followed !== undefined && !keys(p.followed)) ||
     typeof p.quiet !== 'boolean' ||
     !['online', 'away', 'busy', 'hidden'].includes(p.status) ||
     ![p.categories, p.drafts].every(
@@ -233,7 +235,8 @@ export function workspaceTransport(deps: Dependencies) {
     check(account);
     await event.publish(relaySet());
     check(account);
-    remember(account, event);
+    if (!remember(account, event))
+      throw new Error('A newer update arrived while saving. Review the current settings and try again.');
   }
   async function saveDirectory(account: string, room: Directory, creating = false) {
     if (

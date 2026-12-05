@@ -7,7 +7,7 @@
     panel.set(view);
   }
 
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { get } from 'svelte/store';
   import ModalFrame from './WorkspacePanel.svelte';
   import {
@@ -37,6 +37,7 @@
     authorName,
     blankFilter,
     readThread,
+    eventIds,
     searchHistory,
     preview,
     asMessage,
@@ -70,13 +71,17 @@
   let bookmarkTitle = '',
     bookmarkLink = '';
   let previous = '';
+  $: following = $preferences.followed ?? [];
+  $: followedId = results[0] && eventIds(results[0]).find((id) => following.includes(id));
   $: space = $rooms[$activeSpace];
   $: channels = space ? [space.id, ...space.channels].map((id) => $rooms[id]).filter(Boolean) : [];
   $: directs = chats
     .filter((c) => c.type === 'user' && space?.members.includes(c.publicKey))
     .map((c) => ({ id: c.id, name: authorName(c.publicKey), access: 'dm' as const }));
+  $: conversation = room ?? directs.find((c) => c.id === fileChat);
+  $: allowReply = !!conversation && (conversation.access === 'dm' || canPost(conversation, me));
   $: conversations = (
-    ['Search', 'Files & links', 'Activity', 'Mentions'].includes($panel)
+    ['Search', 'Files & links', 'Activity', 'Mentions', 'Threads', 'Saved'].includes($panel)
       ? [...channels, ...directs]
       : channels
   ) as SearchConversation[];
@@ -109,7 +114,7 @@
   }
   let openThread = '';
   let lastThread = '';
-  $: currentThread = $panel === 'Thread' ? room?.id + ':' + $threadId : '';
+  $: currentThread = $panel === 'Thread' ? conversation?.id + ':' + $threadId : '';
   $: if (lastThread !== currentThread) {
     lastThread = currentThread;
     if (currentThread) {
@@ -120,7 +125,7 @@
   }
   $: threadKey =
     $panel === 'Thread'
-      ? $threadId + '|' + room?.id + '|' + items.length + '|' + items.at(-1)?.eventId
+      ? $threadId + '|' + conversation?.id + '|' + items.length + '|' + items.at(-1)?.eventId
       : '';
   $: if (openThread !== threadKey) {
     openThread = threadKey;
@@ -146,10 +151,12 @@
     const signal = controller.signal;
     error = '';
     try {
+      await tick();
+      if (signal.aborted) return;
       const rows =
-        $panel === 'Thread' && room
-          ? await readThread(room, $threadId)
-          : await searchHistory(conversations, filter, $preferences.saved, signal, me);
+        $panel === 'Thread' && conversation
+          ? await readThread(conversation, $threadId)
+          : await searchHistory(conversations, filter, $preferences.saved, signal, me, following);
       if (!signal.aborted) {
         results = rows;
         const query = filter.query.trim();
@@ -172,7 +179,15 @@
     await calls.create(mode);
     if (!calls.shareLink || calls.session?.phase !== 'active')
       throw new Error('Could not start the huddle. Check device permissions.');
-    await send(target, calls.shareLink);
+    const invitation = calls.shareLink;
+    try {
+      if (target.id !== room?.id || get(panel) !== 'Huddle')
+        throw new Error('The channel changed before the huddle invitation could be sent.');
+      await send(target, invitation);
+    } catch (error) {
+      if (calls.shareLink === invitation) calls.leave();
+      throw error;
+    }
     panel.set('');
   }
   async function upload(target: string, selected: File) {
@@ -196,8 +211,8 @@
     if (
       !reply.trim() ||
       me !== accountKey() ||
-      room?.id !== row.chat_public_key ||
-      !canPost(room, me)
+      conversation?.id !== row.chat_public_key ||
+      !allowReply
     )
       return;
     const sent = await messages.sendMessage(row.chat_public_key, reply, {
@@ -370,9 +385,15 @@
               <label
                 >Show activity<select bind:value={filter.activity} onchange={() => void search()}>
                   <option value="">All activity</option>
-                  {#each ['Mention', 'Reply', 'Reaction', 'Direct message'] as kind}<option
+                  {#each ['Mention', 'Reply', 'Following', 'Reaction', 'Direct message'] as kind}<option
                       >{kind}</option
                     >{/each}
+                </select></label
+              >
+            {:else if $panel === 'Threads'}
+              <label
+                >Show threads<select bind:value={filter.activity} onchange={() => void search()}>
+                  <option value="">All threads</option><option>Following</option>
                 </select></label
               >
             {/if}
@@ -425,6 +446,23 @@
             <button class="primary">Search</button>
           </form>
         {/if}
+        {#if $panel === 'Thread' && results[0]?.event_id}
+          <div class="thread-follow">
+            <button
+              aria-pressed={!!followedId}
+              disabled={busy}
+              onclick={() =>
+                run(() =>
+                  savePreferences({
+                    ...$preferences,
+                    followed: toggle(following, followedId || results[0].event_id!),
+                  }),
+                )}
+            >
+              <Icon name="bell" />{followedId ? 'Unfollow thread' : 'Follow thread'}</button
+            >
+          </div>
+        {/if}
         {#each results as row, i}
           {#if $panel === 'Thread'}
             {#if i === 1}<div class="reply-divider">
@@ -457,7 +495,7 @@
               >
               <strong
                 >{$panel === 'Activity'
-                  ? activityLabel(row, me, !$rooms[row.chat_public_key])
+                  ? activityLabel(row, me, !$rooms[row.chat_public_key], following)
                   : authorName(row.author_public_key)}</strong
               >
               <span>{preview(row.message).slice(0, 4000)}</span></button
@@ -472,7 +510,7 @@
               replies to you, reactions to your messages and workspace DMs appear here.{:else if $panel === 'Search' && !filter.query}Search
               messages and files downloaded on this device.{:else}No matching messages loaded.{/if}
           </p>{/each}
-        {#if $panel === 'Thread' && results.length && room && canPost(room, me)}
+        {#if $panel === 'Thread' && results.length && allowReply}
           <div class="reply-box">
             <textarea
               placeholder="Reply in thread"
@@ -494,7 +532,7 @@
                 run(async () => {
                   panel.set('');
                   await onreply(asMessage(results[0], me));
-                })}>Reply in channel</button
+                })}>{room ? 'Reply in channel' : 'Reply in conversation'}</button
             >
           </div>
         {/if}

@@ -72,12 +72,15 @@ export function attachmentTypes(row: MessageRow) {
     return ['image', 'audio', 'video'].includes(type) ? type : 'document';
   });
 }
-export function activityKinds(row: MessageRow, me: string, dm: boolean) {
+export function activityKinds(row: MessageRow, me: string, dm: boolean, followed: string[] = []) {
   const meta = row.meta as MessageMetadata;
   const incoming = row.author_public_key !== me;
   return [
     ...(incoming && meta.mentions_me ? ['Mention'] : []),
     ...(incoming && meta.reply?.authorPublicKey === me ? ['Reply'] : []),
+    ...(incoming && meta.reply?.eventId && followed.includes(meta.reply.eventId)
+      ? ['Following']
+      : []),
     ...(incoming && dm ? ['Direct message'] : []),
     ...(!incoming && meta.reactions?.some((r) => r.reactorPublicKey !== me) ? ['Reaction'] : []),
   ];
@@ -90,9 +93,9 @@ export function activityTime(row: MessageRow, me: string) {
         latest = reaction.createdAt;
   return latest;
 }
-export function activityLabel(row: MessageRow, me: string, dm: boolean) {
+export function activityLabel(row: MessageRow, me: string, dm: boolean, followed: string[]) {
   if (row.author_public_key !== me)
-    return [authorName(row.author_public_key), ...activityKinds(row, me, dm)].join(' · ');
+    return [authorName(row.author_public_key), ...activityKinds(row, me, dm, followed)].join(' · ');
   const reactors = (row.meta as MessageMetadata).reactions ?? [];
   return (
     [
@@ -110,6 +113,7 @@ export async function searchHistory(
   saved: string[],
   signal: AbortSignal,
   me: string,
+  followed: string[] = [],
 ) {
   const result: MessageRow[] = [];
   const time = (row: MessageRow) =>
@@ -127,7 +131,7 @@ export async function searchHistory(
           continue;
         if (f.fileType && !attachmentTypes(row).includes(f.fileType)) continue;
         if (f.view === 'Activity') {
-          const activity = activityKinds(row, me, room.access === 'dm');
+          const activity = activityKinds(row, me, room.access === 'dm', followed);
           if (!activity.length || (f.activity && !activity.includes(f.activity))) continue;
         }
         if (
@@ -138,7 +142,10 @@ export async function searchHistory(
         )
           continue;
         if (f.view === 'Mentions' && !meta.mentions_me) continue;
-        if (f.view === 'Threads' && !meta.reply) continue;
+        if (f.view === 'Threads') {
+          const watching = eventIds(row).some((id) => followed.includes(id));
+          if (f.activity === 'Following' ? !watching : !watching && !meta.reply) continue;
+        }
         if (f.view === 'Saved' && !eventIds(row).some((key) => saved.includes(key))) continue;
         if (
           f.view === 'Pins' &&
@@ -170,12 +177,12 @@ export async function searchHistory(
   }
   return result.sort(newestFirst).slice(0, 100);
 }
-export async function readThread(room: Directory, id: string) {
+export async function readThread(room: SearchConversation, id: string) {
   const allowed = (row: MessageRow | null): row is MessageRow =>
     !!row &&
     row.chat_public_key === room.id &&
     !row.meta.deleted &&
-    visibleAuthor(room, row.author_public_key);
+    (room.access === 'dm' || visibleAuthor(room, row.author_public_key));
   let root = await chatDataService.getMessageByEventIdOrEditReference(id);
   if (!allowed(root)) throw new Error('Load this message first.');
   const ancestors = new Set<number>();

@@ -215,9 +215,15 @@ test('live Iroh audio, video and group room connect two generated accounts', asy
     await b.getByTestId('room-restore').click();
     await a.getByTestId('room-share-screen').click();
     await expect(b.getByTestId('call-screen-media')).toBeVisible();
-    await expect.poll(() => b.getByTestId('call-screen-media').evaluate(node => (node as HTMLVideoElement).videoWidth)).toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        b
+          .getByTestId('call-screen-media')
+          .evaluate((node) => (node as HTMLVideoElement).videoWidth),
+      )
+      .toBeGreaterThan(0);
     if (process.env.SLAP_PREVIEW)
-      await b.screenshot({path: process.env.SLAP_PREVIEW + '/slap-huddle-live.png'});
+      await b.screenshot({ path: process.env.SLAP_PREVIEW + '/slap-huddle-live.png' });
     await b.setViewportSize({ width: 390, height: 844 });
     expect(
       await b

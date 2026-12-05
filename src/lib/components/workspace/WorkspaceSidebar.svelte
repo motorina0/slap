@@ -97,6 +97,8 @@
   $: space = $rooms[$activeSpace];
   $: chatById = new Map(chats.map((c) => [c.publicKey, c]));
   $: channels = space ? [space.id, ...space.channels].map((id) => $rooms[id]).filter(Boolean) : [];
+  const displayName = (key: string) =>
+    chats.find((c) => c.publicKey === key)?.name || authorName(key);
   $: candidates = target
     ? [
         ...new Set(
@@ -108,7 +110,7 @@
         .filter(
           (k) =>
             !target!.members.includes(k) &&
-            (authorName(k) + ' ' + k).toLowerCase().includes(personQuery.trim().toLowerCase()),
+            (displayName(k) + ' ' + k).toLowerCase().includes(personQuery.trim().toLowerCase()),
         )
         .slice(0, 12)
     : [];
@@ -559,7 +561,7 @@
                 checked={picked.includes(key)}
                 onchange={() => (picked = toggle(picked, key))}
               />
-              <Avatar publicKey={key} name={authorName(key)} size={24} />{authorName(key)}
+              <Avatar publicKey={key} name={displayName(key)} size={24} />{displayName(key)}
             </label>{/each}
           {#if picked.length}<small>{picked.length} selected</small>{/if}
         {/if}

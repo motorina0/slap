@@ -1,23 +1,15 @@
+import { createWorkspaceRoom } from './fixtures/workspace';
 import { useTestFileServer } from './fixtures/workspace-files';
 import { test, expect, type Page } from '@playwright/test';
 import {
   bootstrapUser,
   disposeUsers,
   TEST_ACCOUNTS,
-  confirmGroupBackup,
   acceptFirstRequest,
   openRequests,
   waitForNoThreadMessage,
 } from './parity/helpers';
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
-async function create(p: Page, kind: string, name: string) {
-  await button(p, '＋ New ' + kind).click();
-  await p.getByLabel('Name', { exact: true }).fill(name);
-  await button(p, 'Continue').click();
-  await confirmGroupBackup(p);
-  await button(p, 'Create group').click();
-  await expect(p.getByRole('dialog')).toBeHidden({ timeout: 35000 });
-}
 test('workspace channels, membership, private thread, pins and encrypted preferences survive reload', async ({
   browser,
 }) => {
@@ -27,10 +19,10 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
     b = member.page;
   try {
     await expect(button(p, '＋ New workspace')).toBeVisible();
-    await create(p, 'workspace', 'Studio');
+    await createWorkspaceRoom(p, 'workspace', 'Studio');
     await expect(p.getByRole('heading', { name: 'Studio' })).toBeVisible();
     const root = p.url().split('/').pop()!;
-    await create(p, 'channel', 'design');
+    await createWorkspaceRoom(p, 'channel', 'design');
     await p.locator('.ws.rail .grow').filter({ hasText: 'design' }).click();
     const channel = p.url().split('/').pop()!;
     await p.getByText('Manage workspace', { exact: true }).click();
@@ -104,7 +96,7 @@ test('tasks, search and an encrypted attachment round trip', async ({ browser })
   const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceFiles);
   const p = user.page;
   try {
-    await create(p, 'workspace', 'Delivery');
+    await createWorkspaceRoom(p, 'workspace', 'Delivery');
     await button(p, '＋ Task').click();
     await p.getByRole('textbox', { name: 'Task', exact: true }).fill('Review budget');
     await button(p, 'Post task').click();
@@ -148,7 +140,7 @@ test('Slack history remains local and can be reopened from an encrypted export',
   const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceArchive);
   const p = user.page;
   try {
-    await create(p, 'workspace', 'History');
+    await createWorkspaceRoom(p, 'workspace', 'History');
     await p.locator('.ws.rail').getByRole('button', { name: 'More', exact: true }).click();
     await button(p, 'Archive').click();
     await p.getByLabel('Or select JSON files').setInputFiles({
@@ -192,7 +184,7 @@ test('workspace DM attachment reaches the intended recipient encrypted', async (
   const p = owner.page,
     q = peer.page;
   try {
-    await create(p, 'workspace', 'Book club');
+    await createWorkspaceRoom(p, 'workspace', 'Book club');
     await button(p, 'Invite people').click();
     await p.getByRole('textbox', { name: 'Members', exact: true }).fill(peer.session.npub);
     await button(p, 'Send invitations').click();
@@ -235,7 +227,7 @@ test('reopens downloaded workspace history without a relay and resyncs on reconn
   const user = await bootstrapUser(browser, TEST_ACCOUNTS.offlineReader);
   const p = user.page;
   try {
-    await create(p, 'workspace', 'Local Library');
+    await createWorkspaceRoom(p, 'workspace', 'Local Library');
     await p.getByTestId('message-composer-input').fill('Board minutes are ready');
     await button(p, 'Send message').click();
     await expect(p.getByText('Board minutes are ready', { exact: true }).first()).toBeVisible();
@@ -281,8 +273,8 @@ test('channel topic, shared bookmarks and archived history survive reload', asyn
   const owner = await bootstrapUser(browser, TEST_ACCOUNTS.channelLibrarian);
   const p = owner.page;
   try {
-    await create(p, 'workspace', 'Library team');
-    await create(p, 'channel', 'catalogue');
+    await createWorkspaceRoom(p, 'workspace', 'Library team');
+    await createWorkspaceRoom(p, 'channel', 'catalogue');
     await p.locator('.ws.rail .grow').filter({ hasText: 'catalogue' }).click();
     await p.getByTestId('message-composer-input').fill('Keep the original catalogue.');
     await button(p, 'Send message').click();

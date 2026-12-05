@@ -61,10 +61,19 @@
       max-height: 100dvh;
       box-sizing: border-box;
       margin: 0;
-      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+        env(safe-area-inset-left);
       border: 0;
       border-radius: 0;
     }
-    .phone-screen :global(.ws.form) { flex: 1; min-height: 0; max-height: none; }
+    .phone-screen :global(.ws.form) {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+    }
+    .phone-screen > header {
+      margin: 0;
+      padding: 12px 16px;
+    }
   }
 </style>

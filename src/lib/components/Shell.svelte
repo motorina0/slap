@@ -25,6 +25,7 @@
   $: workspaceDm = teamView && !publicLink && $state.selected?.type === 'user'
     ? $state.selected.id : '';
   $: fileChat = workspaceRoom?.id || workspaceDm;
+  $: teamConversation = Boolean(workspaceRoom || (workspaceDm && workspace?.members.includes(workspaceDm)));
   let showReplies = false;
   $: if (botCommandChatId) showReplies = false;
   $: replies = replyCounts(eligible);
@@ -64,6 +65,7 @@
   } from '#src/lib/state/workspaces.ts';
   import { canPost, expandMentions, visibleAuthor } from '#src/stores/nostr/workspace.ts';
   import { fileInfo } from '#src/services/workspaceHistory.ts';
+  import { chatDataService } from '#src/services/chatDataService.ts';
   import { STARTER_BOT } from '#src/constants/starterBot.ts';
   import { chatLinkTarget } from '#src/utils/chatLink.ts';
   import { openExternalHttpUrl } from '#src/utils/externalLinks.ts';
@@ -459,7 +461,7 @@
   $: displayedMessages = orderThreadMessages(
     eligible.filter(
       (m) =>
-        !workspaceRoom ||
+        !teamConversation ||
         showReplies ||
         !m.meta.reply?.eventId ||
         !parents.has(m.meta.reply.eventId),
@@ -717,6 +719,29 @@
   $: showRequests = $page.url.pathname === '/chats/requests';
   $: publicLink = $page.url.pathname.startsWith('/public/') ? $page.url.pathname.slice(8) : '';
   let chatRoutingReady = false;
+  $: if (chatRoutingReady && account && $page.url.pathname === '/chats' && /^#message=[a-f0-9]{64}$/.test($page.url.hash))
+    void openLinkedMessage($page.url.hash, account);
+  async function openLinkedMessage(hash: string, owner: string) {
+    try {
+      const row = await chatDataService.getMessageByEventIdOrEditReference(hash.slice(9));
+      if (nostr.getLoggedInPublicKeyHex() !== owner || location.hash !== hash || location.pathname !== '/chats') return;
+      const chat = row && chats.visibleChats.find(c => c.id === row.chat_public_key);
+      if (!chat || !row || row.meta.deleted || chats.isRequestChat(chat.id)) {
+        reportActionFeedback({ message: 'This message is unavailable in your downloaded conversations.' });
+        return;
+      }
+      const directory = $directories[chat.id];
+      if (directory && !visibleAuthor(directory, row.author_public_key)) {
+        reportActionFeedback({ message: 'This message is hidden in this channel.' });
+        return;
+      }
+      await open(chat);
+      if (nostr.getLoggedInPublicKeyHex() === owner && $state.selected?.id === chat.id)
+        await jump(String(row.id));
+    } catch (error) {
+      if (nostr.getLoggedInPublicKeyHex() === owner) fail(error);
+    }
+  }
   $: routedChatId = chatLinkTarget($page.url.pathname)?.pubkey;
   $: if (chatRoutingReady) void openRoutedChat($page.url.pathname);
   $: if (routedChatId && $state.chatIds.has(routedChatId) && $state.selected?.id !== routedChatId)
@@ -848,6 +873,7 @@
     // The timeline positions its first rendered window once. Later hydration preserves it.
   }
   async function open(chat: Chat) {
+    if (['Activity', 'Saved', 'Threads', 'Mentions'].includes($workspacePanel)) workspacePanel.set('');
     if (chat.meta.deleted_locally === true) {
       const reopened = await chats.addContact(chat.name, chat.publicKey);
       if (!reopened) return;
@@ -1048,7 +1074,7 @@
     const profile = publicProfiles.get(message.authorPublicKey);
     if (message.sender === 'me')
       return {
-        name: workspaceRoom && profile?.name ? profile.name : ownName,
+        name: teamConversation && profile?.name ? profile.name : ownName,
         picture: profile?.picture ?? '',
       };
     const member = profiles.find((profile) => profile.publicKey === message.authorPublicKey);
@@ -1088,7 +1114,7 @@
     if (!chatId) return;
     const target = await messages.ensureMessageLoaded(chatId, id);
     if (!target || $state.selected?.id !== chatId || signal?.aborted) return;
-    if (workspaceRoom && target.meta.reply) showReplies = true;
+    if (teamConversation && target.meta.reply) showReplies = true;
     revealedBotCommands = new Set([...revealedBotCommands, target.id].slice(-300));
     await tick();
     if ($state.selected?.id !== chatId || signal?.aborted) return;
@@ -1552,11 +1578,11 @@
   <div
     class="app-shell"
     class:slap={teamView}
-    class:channel={!!workspaceRoom}
+    class:channel={teamConversation}
     style:--desktop-sidebar-width={`${sidebarWidth}px`}
     class:show-thread={mobileThread}
     class:group-thread={Boolean(publicLink) || $state.selected?.type === 'group'}
-    class:bubble-layout={!workspaceRoom && messageLayout === 'bubbles'}
+    class:bubble-layout={!teamConversation && messageLayout === 'bubbles'}
   >
     {#if teamView && workspace}
       <div class="slap-top">
@@ -1922,6 +1948,7 @@
             : selectedName}
           subtitle={workspaceRoom
             ? workspaceRoom.topic || workspaceRoom.about
+            : teamConversation ? 'Direct message'
             : $state.selected.type === 'group'
               ? 'Private group'
               : 'Last active ' +
@@ -2109,7 +2136,7 @@
                 $state.selected,
                 mentionProfiles,
                 $state.profiles,
-                workspaceRoom
+                teamConversation
                   ? $state.profiles.get(account)?.name || $translate('common.you')
                   : $translate('common.you'),
               )}
@@ -2127,10 +2154,10 @@
                   {$translate('relays.unreadMessages')}
                 </div>{/if}
               <MessageRow
-                team={!!workspaceRoom}
+                team={teamConversation}
                 {message}
                 {author}
-                bubbleLayout={!workspaceRoom && messageLayout === 'bubbles'}
+                bubbleLayout={!teamConversation && messageLayout === 'bubbles'}
                 continuesSender={presentation.continuesSender}
                 senderContinues={presentation.senderContinues}
                 dayLabel={presentation.dayLabel}
@@ -2157,7 +2184,7 @@
                 {:else if !fileInfo(message.text)}
                   <MessageBody
                     {message}
-                    bubbleLayout={!workspaceRoom && messageLayout === 'bubbles'}
+                    bubbleLayout={!teamConversation && messageLayout === 'bubbles'}
                     {mentionProfiles}
                     canRedial={canCall && !callBusy}
                     onredial={(mode) =>
@@ -2169,10 +2196,11 @@
                     }}
                   />
                 {/if}
-                {#if workspaceRoom || fileInfo(message.text)}<WorkspaceMessage
+                {#if teamConversation || fileInfo(message.text)}<WorkspaceMessage
                     replyCount={replies.get(message.eventId ?? '') ?? 0}
                     {message}
                     room={workspaceRoom}
+                    {teamConversation}
                   />{/if}
               </MessageRow>
             {:else}<div class="empty-thread">
@@ -2219,7 +2247,7 @@
           />
           <MessageComposer
             team={!!fileChat}
-            placeholder={workspaceRoom ? 'Message #' + channelName : 'Write a message'}
+            placeholder={workspaceRoom ? 'Message #' + channelName : teamConversation ? 'Message ' + selectedName : 'Write a message'}
             onshare={() => workspacePanel.set('Share encrypted file')}
             bind:draft
             bind:input={composerInput}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
   export let replyCount = 0;
+  export let teamConversation = false;
   import type { Message } from '#src/types/chat.ts';
   import type { Directory } from '#src/stores/nostr/workspace.ts';
   import {
@@ -15,6 +16,7 @@
   } from '#src/lib/state/workspaces.ts';
   import { fileInfo } from '#src/services/workspaceHistory.ts';
   import EncryptedFile from './EncryptedFile.svelte';
+  import { reportActionFeedback } from '#src/lib/platform/ui.ts';
   export let message: Message;
   export let room: Directory | undefined;
   $: file = fileInfo(message.text);
@@ -40,7 +42,7 @@
 
 {#if !message.meta.deleted}
   {#if file}{#key message.text}<EncryptedFile {file} />{/key}{/if}
-  {#if room && id && !message.meta.group_epoch_notice}
+  {#if teamConversation && id && !message.meta.group_epoch_notice}
     {#if replyCount}<button
         class="reply-count"
         onclick={() => {
@@ -65,6 +67,16 @@
       >
       <button
         disabled={busy}
+        aria-label="Copy message link"
+        title="Copy message link"
+        onclick={() =>
+          run(async () => {
+            await navigator.clipboard.writeText(location.origin + '/chats#message=' + id);
+            reportActionFeedback({ message: 'Message link copied.' });
+          })}><Icon name="link" /></button
+      >
+      <button
+        disabled={busy}
         onclick={() =>
           run(() =>
             savePreferences({ ...$preferences, saved: toggle($preferences.saved, saved || id) }),
@@ -73,7 +85,7 @@
         title={saved ? 'Remove from Later' : 'Save for later'}
         class:marked={!!saved}><Icon name="bookmark" /></button
       >
-      {#if room.owner === accountKey()}<button
+      {#if room && room.owner === accountKey()}<button
           disabled={busy}
           onclick={() => run(() => saveRoom({ ...room!, pins: toggle(room!.pins, pinned || id) }))}
           aria-label={pinned ? 'Unpin' : 'Pin to channel'}

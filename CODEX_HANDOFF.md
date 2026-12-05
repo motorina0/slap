@@ -33,3 +33,7 @@ The account-scoped offline directory cache keeps signed ciphertext and applies t
 ## Production PWA
 
 The production web build and bundled Iroh integrity check passed. All 20 default PWA scenarios passed, including offline navigation, saved private history and signed-out account cleanup. Three opt-in production media scenarios require their own relay configuration. Social cards now carry Slap branding and load their image from the installation’s own origin. The standalone workspace bot also started successfully with a temporary identity, empty rules and a loopback relay.
+
+## Conversations, links and huddles
+
+Workspace DMs use the same timeline, threads and Later actions as channels. Followed thread roots synchronize in encrypted preferences. Incoming replies to them appear in Activity. Message links carry only an event reference in a URL fragment and resolve against an accepted conversation in the recipient’s downloaded history. The updated two-user gallery test verified a DM reply, save and copied link on the other participant’s device. Activity, Later, Mentions and Threads have dedicated desktop views and full-screen mobile views. The workspace huddle test passed through the channel button, invite link, decoded audio, messaging during the call and departure. All nine inherited live call scenarios also passed with generated identities.

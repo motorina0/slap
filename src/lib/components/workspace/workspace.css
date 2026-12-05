@@ -313,3 +313,34 @@
   border: 1px solid var(--nc-border);
   background: var(--nc-panel-header-bg);
 }
+
+.modal .ws.form label {
+  margin: 0;
+}
+.modal .ws.form input,
+.modal .ws.form textarea {
+  margin-top: 0;
+}
+.modal .ws.form input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.ws.form .invite-choice {
+  min-height: 36px;
+  gap: 8px;
+}
+
+.thread-follow {
+  display: flex;
+  justify-content: flex-end;
+}
+.thread-follow button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.thread-follow svg {
+  width: 16px;
+  height: 16px;
+}

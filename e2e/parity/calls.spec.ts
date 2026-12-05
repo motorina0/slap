@@ -32,14 +32,9 @@ test.beforeEach(() => {
     'Requires real Iroh relay connectivity and browser media support',
   );
 });
-const aliceAccount = {
-  privateKey: Buffer.from(generateSecretKey()).toString('hex'),
-  displayName: 'Alice Calls',
-};
-const bobAccount = {
-  privateKey: Buffer.from(generateSecretKey()).toString('hex'),
-  displayName: 'Bob Calls',
-};
+function callAccount(displayName: string) {
+  return { privateKey: Buffer.from(generateSecretKey()).toString('hex'), displayName };
+}
 
 async function expectFilledStage(page: Page) {
   await expect(page.getByTestId('call-stage')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
@@ -94,8 +89,8 @@ test('video and audio calls carry real media over Iroh, support mute and survive
   browser,
 }) => {
   test.slow();
-  const alice = await bootstrapUser(browser, aliceAccount, { callMedia: true });
-  const bob = await bootstrapUser(browser, bobAccount, { callMedia: true });
+  const alice = await bootstrapUser(browser, callAccount('Alice Calls'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Bob Calls'), { callMedia: true });
   const publicAddressRequests: string[] = [];
   for (const user of [alice, bob]) {
     user.page.on('request', (request) => {
@@ -138,7 +133,9 @@ test('video and audio calls carry real media over Iroh, support mute and survive
     const oldCameraUrl = await bob.page.getByTestId('call-remote-media').evaluate(videoSource);
     await alice.page.getByTestId('call-camera-menu').click();
     await alice.page.getByTestId('call-camera-source-0').click();
-    await expect.poll(() => bob.page.getByTestId('call-remote-media').evaluate(videoSource)).not.toBe(oldCameraUrl);
+    await expect
+      .poll(() => bob.page.getByTestId('call-remote-media').evaluate(videoSource))
+      .not.toBe(oldCameraUrl);
     await expect
       .poll(() =>
         bob.page
@@ -274,22 +271,8 @@ test('video and audio calls carry real media over Iroh, support mute and survive
 test('call history survives reload, offers redial and does not restore ringing', async ({
   browser,
 }) => {
-  const alice = await bootstrapUser(
-    browser,
-    {
-      ...aliceAccount,
-      privateKey: '7373737373737373737373737373737373737373737373737373737373737373',
-    },
-    { callMedia: true },
-  );
-  const bob = await bootstrapUser(
-    browser,
-    {
-      ...bobAccount,
-      privateKey: '7474747474747474747474747474747474747474747474747474747474747474',
-    },
-    { callMedia: true },
-  );
+  const alice = await bootstrapUser(browser, callAccount('Alice Calls'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Bob Calls'), { callMedia: true });
   try {
     await establishAcceptedDirectChat(alice, bob);
     await navigateToChat(alice.page, bob.session.publicKey);
@@ -324,16 +307,8 @@ test('call history survives reload, offers redial and does not restore ringing',
 test('unsupported browsers and busy devices report the actual problem before negotiating', async ({
   browser,
 }) => {
-  const alice = await bootstrapUser(
-    browser,
-    { privateKey: '75'.repeat(32), displayName: 'Capability Alice' },
-    { callMedia: true },
-  );
-  const bob = await bootstrapUser(
-    browser,
-    { privateKey: '76'.repeat(32), displayName: 'Capability Bob' },
-    { callMedia: true },
-  );
+  const alice = await bootstrapUser(browser, callAccount('Capability Alice'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Capability Bob'), { callMedia: true });
   try {
     await establishAcceptedDirectChat(alice, bob);
     await navigateToChat(alice.page, bob.session.publicKey);
@@ -375,19 +350,9 @@ test('unsupported browsers and busy devices report the actual problem before neg
   }
 });
 
-test('an unanswered call releases media when the ringing deadline expires', async ({
-  browser,
-}) => {
-  const alice = await bootstrapUser(
-    browser,
-    { privateKey: '77'.repeat(32), displayName: 'Timeout Alice' },
-    { callMedia: true },
-  );
-  const bob = await bootstrapUser(
-    browser,
-    { privateKey: '78'.repeat(32), displayName: 'Timeout Bob' },
-    { callMedia: true },
-  );
+test('an unanswered call releases media when the ringing deadline expires', async ({ browser }) => {
+  const alice = await bootstrapUser(browser, callAccount('Timeout Alice'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Timeout Bob'), { callMedia: true });
   try {
     await establishAcceptedDirectChat(alice, bob);
     await navigateToChat(alice.page, bob.session.publicKey);
@@ -408,16 +373,8 @@ test('an unanswered call releases media when the ringing deadline expires', asyn
 test('blocked audio playback has its own recovery action and works in the mobile call panel', async ({
   browser,
 }) => {
-  const alice = await bootstrapUser(
-    browser,
-    { privateKey: '79'.repeat(32), displayName: 'Playback Alice' },
-    { callMedia: true },
-  );
-  const bob = await bootstrapUser(
-    browser,
-    { privateKey: '7a'.repeat(32), displayName: 'Playback Bob' },
-    { callMedia: true },
-  );
+  const alice = await bootstrapUser(browser, callAccount('Playback Alice'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Playback Bob'), { callMedia: true });
   try {
     await establishAcceptedDirectChat(alice, bob);
     await navigateToChat(alice.page, bob.session.publicKey);
@@ -440,7 +397,11 @@ test('blocked audio playback has its own recovery action and works in the mobile
       );
       const original = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () {
-        if (this.tagName === 'AUDIO' && (this.srcObject instanceof MediaStream || this.src.startsWith('blob:')) && scope.blockCallAudio)
+        if (
+          this.tagName === 'AUDIO' &&
+          (this.srcObject instanceof MediaStream || this.src.startsWith('blob:')) &&
+          scope.blockCallAudio
+        )
           return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
         return original.call(this);
       };
@@ -478,16 +439,8 @@ test('blocked audio playback has its own recovery action and works in the mobile
 test('video invitations can be answered with audio and screen sharing stays separate from the camera', async ({
   browser,
 }) => {
-  const alice = await bootstrapUser(
-    browser,
-    { privateKey: '81'.repeat(32), displayName: 'Screen Alice' },
-    { callMedia: true },
-  );
-  const bob = await bootstrapUser(
-    browser,
-    { privateKey: '82'.repeat(32), displayName: 'Screen Bob' },
-    { callMedia: true },
-  );
+  const alice = await bootstrapUser(browser, callAccount('Screen Alice'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Screen Bob'), { callMedia: true });
   try {
     await establishAcceptedDirectChat(alice, bob);
     await navigateToChat(alice.page, bob.session.publicKey);
@@ -582,21 +535,9 @@ test('three users join a shared call link, exchange Iroh media, share screens an
   browser,
 }) => {
   test.slow();
-  const alice = await bootstrapUser(
-    browser,
-    { privateKey: Buffer.from(generateSecretKey()).toString('hex'), displayName: 'Room Alice' },
-    { callMedia: true },
-  );
-  const bob = await bootstrapUser(
-    browser,
-    { privateKey: Buffer.from(generateSecretKey()).toString('hex'), displayName: 'Room Bob' },
-    { callMedia: true },
-  );
-  const charlie = await bootstrapUser(
-    browser,
-    { privateKey: Buffer.from(generateSecretKey()).toString('hex'), displayName: 'Room Charlie' },
-    { callMedia: true },
-  );
+  const alice = await bootstrapUser(browser, callAccount('Room Alice'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Room Bob'), { callMedia: true });
+  const charlie = await bootstrapUser(browser, callAccount('Room Charlie'), { callMedia: true });
   try {
     await alice.page.goto('/settings/profile');
     await alice.page.getByLabel('NIP-05', { exact: true }).fill('alice@example.com');
@@ -878,16 +819,8 @@ test('unfamiliar peer relays require approval before a real call can connect', a
   browser,
 }) => {
   test.slow();
-  const alice = await bootstrapUser(
-    browser,
-    { ...aliceAccount, privateKey: '91'.repeat(32) },
-    { callMedia: true },
-  );
-  const bob = await bootstrapUser(
-    browser,
-    { ...bobAccount, privateKey: '92'.repeat(32) },
-    { callMedia: true },
-  );
+  const alice = await bootstrapUser(browser, callAccount('Alice Calls'), { callMedia: true });
+  const bob = await bootstrapUser(browser, callAccount('Bob Calls'), { callMedia: true });
   const customSockets: string[] = [];
   try {
     await establishAcceptedDirectChat(alice, bob);
