@@ -316,7 +316,7 @@
     {#each present as p}<small
         >{authorName(p.author)} · {p.typing && Date.now() - p.time < 5500
           ? 'typing…'
-          : p.status}</small
+          : p.text || p.status}</small
       >{/each}
   </div>
 {/if}

@@ -93,6 +93,7 @@ export interface Nip46SessionSnapshot {
 }
 
 export interface SendGiftWrappedRumorOptions {
+  checkAudience?: (sender?: string, recipient?: string) => void;
   // Time-sensitive controls proceed once any recipient relay accepts them.
   returnOnFirstAck?: boolean;
   localMessageId?: number;

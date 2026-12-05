@@ -13,6 +13,7 @@
     threadId,
     savePreferences,
     saveRoom,
+    setUnreadMarker,
     toggle,
     workspaceNotice,
   } from '#src/lib/state/workspaces.ts';
@@ -94,6 +95,13 @@
         aria-label={saved ? 'Unsave' : 'Save'}
         title={saved ? 'Remove from Later' : 'Save for later'}
         class:marked={!!saved}><Icon name="bookmark" /></button
+      >
+      <button
+        disabled={busy}
+        aria-label="Mark as unread"
+        title="Mark as unread"
+        onclick={() => run(() => setUnreadMarker(message.chatId, id))}
+        ><Icon name="unread" /></button
       >
       {#if room && room.owner === accountKey()}<button
           disabled={busy}

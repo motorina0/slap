@@ -63,6 +63,7 @@ interface ChatMessagePaginationState {
 }
 
 interface RelaySendOptions {
+  checkAudience?: (sender?: string, recipient?: string) => void;
   attachments?: MessageAttachmentMetadata[];
   relayUrls?: string[];
   createdAt?: string;
@@ -1268,6 +1269,7 @@ export const useMessageStore = createStore('messageStore', () => {
   }): Promise<Message | null> {
     const normalizedChatId = normalizeChatIdentifier(input.chatId);
     const cleanText = input.text.trim();
+    input.options.checkAudience?.();
     if (!normalizedChatId || !cleanText) {
       return null;
     }
@@ -1340,6 +1342,7 @@ export const useMessageStore = createStore('messageStore', () => {
         ...input.meta,
         ...(replyPreview ? { reply: replyPreview } : {}),
       };
+      input.options.checkAudience?.();
       const created = await chatDataService.createMessage({
         chat_public_key: normalizedChatId,
         author_public_key: window.localStorage.getItem('npub'),
@@ -1397,11 +1400,13 @@ export const useMessageStore = createStore('messageStore', () => {
 
     try {
       const nostrStore = await getNostrStore();
+      input.options.checkAudience?.(undefined, recipientPublicKey);
       await nostrStore.sendDirectMessage(
         recipientPublicKey,
         liveMessage.text,
         recipientRelayUrls,
         {
+          ...(input.options.checkAudience ? { checkAudience: input.options.checkAudience } : {}),
           ...(persistedId ? { localMessageId: persistedId } : {}),
           createdAt: liveMessage.sentAt,
           replyToEventId: replyTargetEventId,

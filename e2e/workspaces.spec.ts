@@ -74,6 +74,15 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
     await button(b, 'Join selected channels').click();
     await expect(b.getByRole('dialog')).toBeHidden();
     await b.locator('.ws.rail .grow').filter({ hasText: 'design' }).click();
+    await p.locator('.ws.rail').getByRole('button', { name: 'More', exact: true }).click();
+    await button(p, 'Set a status').click();
+    await p.getByLabel('Status message').fill('Reviewing the design');
+    await p.getByLabel('Share availability').selectOption('busy');
+    await button(p, 'Save status').click();
+    await expect(b.locator('.ws.bar')).toContainText('Reviewing the design', { timeout: 30000 });
+    await p.getByText('Availability & notifications', { exact: true }).click();
+    await p.getByLabel('Availability', { exact: true }).selectOption('hidden');
+    await expect(b.locator('.ws.bar')).not.toContainText('Reviewing the design');
     await expect(button(b, 'Manage members')).toHaveCount(0);
     await button(b, '1 reply').click();
     await expect(b.getByRole('dialog')).toContainText('Ready tomorrow');
@@ -117,7 +126,7 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
   }
 });
 test('tasks, search and an encrypted attachment round trip', async ({ browser }) => {
-  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceFiles);
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceFiles, { testFiles: true });
   const p = user.page;
   try {
     await createWorkspaceRoom(p, 'workspace', 'Delivery');
@@ -153,6 +162,34 @@ test('tasks, search and an encrypted attachment round trip', async ({ browser })
     expect(await (await import('node:fs/promises')).readFile(await file.path(), 'utf8')).toBe(
       'secret budget',
     );
+    const card = p.locator('.encrypted-file').filter({ hasText: 'notes.txt' });
+    await card.getByText('Offline access', { exact: true }).click();
+    await button(p, 'Keep file offline').click();
+    await expect(button(p, 'Remove offline copy')).toBeVisible();
+    blobs.clear();
+    const openArchive = async () => {
+      await p.locator('.ws.rail').getByRole('button', { name: 'More', exact: true }).click();
+      await button(p, 'Archive').click();
+    };
+    await openArchive();
+    await p.getByLabel('Backup password', { exact: false }).fill('test attachment backup');
+    await p.getByLabel('Include files kept offline', { exact: false }).check();
+    const exported = p.waitForEvent('download');
+    await button(p, 'Download encrypted backup').click();
+    const backupPath = await (await exported).path();
+    await expect(p.getByRole('dialog')).toContainText('1 offline file');
+    await button(p, 'Close dialog').click();
+    await button(p, 'Remove offline copy').click();
+    await expect(button(p, 'Keep file offline')).toBeVisible();
+    await openArchive();
+    await p.getByLabel('Backup password', { exact: false }).fill('test attachment backup');
+    await p.getByLabel('Open encrypted backup').setInputFiles(backupPath);
+    await expect(p.getByRole('dialog')).toContainText('Messages restored');
+    const restored = p.waitForEvent('download');
+    await button(p, 'Download attachment').click();
+    expect(
+      await (await import('node:fs/promises')).readFile(await (await restored).path(), 'utf8'),
+    ).toBe('secret budget');
     expect(user.browserErrors).toEqual([]);
   } finally {
     await disposeUsers(user);
@@ -203,8 +240,8 @@ test('Slack history remains local and can be reopened from an encrypted export',
 });
 
 test('workspace DM attachment reaches the intended recipient encrypted', async ({ browser }) => {
-  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.fileOwner);
-  const peer = await bootstrapUser(browser, TEST_ACCOUNTS.fileRecipient);
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.fileOwner, { testFiles: true });
+  const peer = await bootstrapUser(browser, TEST_ACCOUNTS.fileRecipient, { testFiles: true });
   const p = owner.page,
     q = peer.page;
   try {
@@ -221,7 +258,7 @@ test('workspace DM attachment reaches the intended recipient encrypted', async (
       'data-chat-public-key',
       peer.session.publicKey,
     );
-    const blobs = await useTestFileServer(p, q);
+    const blobs = await useTestFileServer(p);
     await button(p, 'Encrypted file').click();
     await p.getByLabel('File', { exact: true }).setInputFiles({
       name: 'reading-list.txt',
@@ -302,6 +339,24 @@ test('channel topic, shared bookmarks and archived history survive reload', asyn
     await p.locator('.ws.rail .grow').filter({ hasText: 'catalogue' }).click();
     await p.getByTestId('message-composer-input').fill('Keep the original catalogue.');
     await button(p, 'Send message').click();
+    const cataloguePost = p
+      .locator('article.message-row')
+      .filter({ hasText: 'Keep the original catalogue.' });
+    await cataloguePost.hover();
+    await cataloguePost.getByRole('button', { name: 'Mark as unread' }).click();
+    await expect(p.getByLabel('Unread marker', { exact: true })).toBeVisible();
+    await p.reload();
+    await p.locator('.ws.rail .grow').filter({ hasText: 'general' }).focus();
+    await p.keyboard.press('Alt+ArrowUp');
+    await expect(p.locator('.thread-header').getByText('#general', { exact: true })).toBeVisible();
+    await p.locator('.ws.rail .grow').filter({ hasText: 'general' }).focus();
+    await p.keyboard.press('Alt+Shift+ArrowDown');
+    await expect(
+      p.locator('.thread-header').getByText('#catalogue', { exact: true }),
+    ).toBeVisible();
+    await button(p, 'Jump to unread marker').click();
+    await button(p, 'Mark as read').click();
+    await expect(p.getByLabel('Unread marker', { exact: true })).toHaveCount(0);
     await p.getByLabel('Settings for catalogue').click();
     await p.getByLabel('Topic', { exact: true }).fill('Collection reviews');
     await p.getByLabel('Channel alerts').selectOption('mentions');
@@ -381,5 +436,74 @@ test('channel notes, task checklist and personal reminder persist across reloads
     expect(user.browserErrors).toEqual([]);
   } finally {
     await disposeUsers(user);
+  }
+});
+
+test('scheduled channel messages reopen, cancel and deliver once on this device', async ({
+  browser,
+}) => {
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.scheduleTeam);
+  const p = owner.page;
+  try {
+    await createWorkspaceRoom(p, 'workspace', 'Release team');
+    const enqueue = async (text: string, seconds: number) => {
+      await p.getByTestId('message-composer-input').fill(text);
+      await button(p, 'Schedule message').click();
+      const when = await p.evaluate((offset) => {
+        const date = new Date(Date.now() + offset * 1000);
+        return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 19);
+      }, seconds);
+      await p.getByLabel('Send at').fill(when);
+      await button(p, 'Schedule send').click();
+      await expect(p.getByRole('dialog')).toBeHidden();
+      await expect(p.getByTestId('message-composer-input')).toHaveValue('');
+    };
+    const list = async () => {
+      await p.locator('.ws.rail').getByRole('button', { name: 'More', exact: true }).click();
+      await button(p, 'Scheduled messages').click();
+    };
+    await enqueue('Cancel the earlier release time.', 3600);
+    await p.reload();
+    await list();
+    await expect(p.getByRole('dialog')).toContainText('Cancel the earlier release time.');
+    await button(p, 'Cancel scheduled message').click();
+    await expect(p.getByRole('dialog')).toContainText('No scheduled messages');
+    await button(p, 'Close dialog').click();
+    await enqueue('The release window is open.', 12);
+    const second = await owner.context.newPage();
+    await second.goto(p.url());
+    await expect(second.getByTestId('message-composer-input')).toBeVisible();
+    await p.reload();
+    const row = p.locator('article.message-row').filter({ hasText: 'The release window is open.' });
+    await expect(row).toHaveCount(1, { timeout: 35000 });
+    await second.close();
+    await p.reload();
+    await expect(row).toHaveCount(1);
+    await expect(
+      p.locator('article.message-row').filter({ hasText: 'Cancel the earlier release time.' }),
+    ).toHaveCount(0);
+    await list();
+    await expect(p.getByRole('dialog')).toContainText('No scheduled messages');
+    await button(p, 'Close dialog').click();
+    await createWorkspaceRoom(p, 'channel', 'old-releases');
+    await p.locator('.ws.rail .grow').filter({ hasText: 'old-releases' }).click();
+    await enqueue('Archive before sending.', 12);
+    await p.getByLabel('Settings for old-releases').click();
+    await button(p, 'Archive channel').click();
+    await button(p, 'Confirm archive').click();
+    await expect(p.getByRole('dialog')).toBeHidden();
+    await list();
+    await expect(button(p, 'Dismiss from schedule')).toBeVisible({ timeout: 30000 });
+    await button(p, 'Dismiss from schedule').click();
+    await expect(p.getByRole('dialog')).toContainText('No scheduled messages');
+    await button(p, 'Close dialog').click();
+    await expect(
+      p.locator('article.message-row').filter({ hasText: 'Archive before sending.' }),
+    ).toHaveCount(0);
+    expect(owner.browserErrors).toEqual([]);
+  } finally {
+    await disposeUsers(owner);
   }
 });

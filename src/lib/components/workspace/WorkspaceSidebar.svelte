@@ -76,6 +76,7 @@
   export let onperson: (key: string) => Promise<void>;
   export let onpreferences: () => void;
   export let onpeople: () => void;
+  export let onscheduled: () => void;
   export let onnotify: (chat: Chat) => Promise<void>;
   const me = accountKey(),
     relays = useRelayStore(),
@@ -95,6 +96,8 @@
     busy = false;
   let access: Access = 'internal';
   let alertMode: ChannelNotificationMode = 'all';
+  let statusText = '',
+    availability: typeof $preferences.status = 'hidden';
   let target: Directory | undefined;
   let picked: string[] = [];
   let personQuery = '';
@@ -137,6 +140,10 @@
   function show(view: string, room?: Directory) {
     target = room;
     dialog = view;
+    if (view === 'Set a status') {
+      statusText = $preferences.statusText ?? '';
+      availability = $preferences.status;
+    }
     error = '';
     existing = '';
     team = '';
@@ -189,6 +196,21 @@
     await store.reload();
     if (accountKey() === me && store.requestChats.some((c) => selected.includes(c.publicKey)))
       throw new Error('Some invitations are still pending. Review them and try again.');
+  }
+  export function stepConversation(direction: number, onlyUnread: boolean) {
+    if (!space || dialog) return;
+    const order = [
+      ...channels.filter((c) => !c.archived).map((c) => c.id),
+      ...space.members,
+    ].filter((id) => chatById.has(id));
+    const at = order.indexOf(selected);
+    for (let distance = 1; distance <= order.length; distance++) {
+      const id = order[(at + direction * distance + order.length * 2) % order.length];
+      if (id === selected || (onlyUnread && !unread(id) && !$preferences.unreadFrom?.[id]))
+        continue;
+      panel.set('');
+      return onopen(chatById.get(id)!);
+    }
   }
   async function chooseChannel(room: Directory) {
     const chat = chatById.get(room.id);
@@ -384,6 +406,10 @@
                 >
                 {c.id === space.id ? 'general' : c.name}
                 {#if unread(c.id)}<strong>{unread(c.id)}</strong>{/if}
+                {#if $preferences.unreadFrom?.[c.id]}<span
+                    class="unread-dot"
+                    aria-label="Marked as unread"
+                  ></span>{/if}
               </button>
               <button aria-label={'Settings for ' + c.name} onclick={() => show('Settings', c)}
                 >•••</button
@@ -403,7 +429,10 @@
       <button class="person-row" class:chosen={selected === key} onclick={() => onperson(key)}
         ><Avatar name={authorName(key)} publicKey={key} size={22} />{authorName(key)}
         {key === me ? '(you)' : ''}
-        {unread(key) || ''}</button
+        {unread(key) || ''}{#if $preferences.unreadFrom?.[key]}<span
+            class="unread-dot"
+            aria-label="Marked as unread"
+          ></span>{/if}</button
       >
     {/each}
     {#if space.owner === me}<button onclick={() => show('Members', space)}
@@ -422,6 +451,9 @@
     </details>
     <details>
       <summary>Availability & notifications</summary>
+      <button onclick={() => show('Set a status')}
+        >{$preferences.statusText || 'Set a status'}</button
+      >
       <h3>Availability in the open channel</h3>
       <select
         aria-label="Availability"
@@ -484,7 +516,56 @@
           onclick={() => run(() => navigator.clipboard.writeText(nostr.encodeNpub(me)))}
           >Copy my address</button
         >
+      {:else if dialog === 'Set a status'}
+        <label
+          >Status message<input
+            maxlength="80"
+            bind:value={statusText}
+            placeholder="e.g. Reviewing proposals"
+          /></label
+        >
+        <label
+          >Share availability<select bind:value={availability}
+            ><option value="hidden">Hidden</option><option value="online">Online</option><option
+              value="away">Away</option
+            ><option value="busy">Busy</option></select
+          ></label
+        >
+        <p>
+          Online, Away and Busy share your status with members in the open channel. Hidden keeps it
+          private.
+        </p>
+        <button
+          class="primary"
+          onclick={() =>
+            run(() =>
+              savePreferences({
+                ...$preferences,
+                status: availability,
+                statusText: statusText.trim() || undefined,
+              }),
+            )}>Save status</button
+        >
+      {:else if dialog === 'Keyboard shortcuts'}
+        <dl>
+          <dt>Search workspace</dt>
+          <dd>Ctrl K or ⌘ K</dd>
+          <dt>Previous or next conversation</dt>
+          <dd>Alt ↑ / Alt ↓</dd>
+          <dt>Previous or next unread conversation</dt>
+          <dd>Alt Shift ↑ / Alt Shift ↓</dd>
+          <dt>Close a dialog or thread</dt>
+          <dd>Esc</dd>
+        </dl>
       {:else if dialog === 'More'}
+        <button onclick={() => show('Set a status')}>Set a status</button>
+        <button onclick={() => show('Keyboard shortcuts')}>Keyboard shortcuts</button>
+        <button
+          onclick={() => {
+            dialog = '';
+            onscheduled();
+          }}><Icon name="send" />Scheduled messages</button
+        >
         <button onclick={() => show('Browse channels')}
           ><Icon name="search" />Browse channels</button
         >

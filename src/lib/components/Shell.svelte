@@ -8,6 +8,7 @@
     { name: 'Activity', icon: 'bell' }, { name: 'Files', icon: 'files' },
     { name: 'Later', icon: 'bookmark' }, { name: 'More', icon: 'more' },
   ];
+  const chatLinkOrigin = shareOrigin() ?? 'https://anagram.chat';
   const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   $: currentDestination = $workspacePanel === 'Saved' ? 'Later' : $workspacePanel === 'Files & links'
     ? 'Files' : $workspacePanel || (dmOnly ? 'DMs' : 'Home');
@@ -26,6 +27,7 @@
     ? $state.selected.id : '';
   $: fileChat = workspaceRoom?.id || workspaceDm;
   $: teamConversation = Boolean(workspaceRoom || (workspaceDm && workspace?.members.includes(workspaceDm)));
+  $: manualUnread = teamConversation ? $preferences.unreadFrom?.[fileChat] : undefined;
   let showReplies = false;
   $: if (botCommandChatId) showReplies = false;
   $: replies = replyCounts(eligible);
@@ -46,6 +48,8 @@
 
   import WorkspaceSidebar from './workspace/WorkspaceSidebar.svelte';
   import WorkspaceTools from './workspace/WorkspaceTools.svelte';
+  import ScheduledMessages from './workspace/ScheduledMessages.svelte';
+  let scheduler: ScheduledMessages;
   import WorkspaceMessage from './workspace/WorkspaceMessage.svelte';
   import {
     attachment,
@@ -57,6 +61,7 @@
     signals,
     workspaceNotice,
     dueReminders,
+    setUnreadMarker,
     selectSpace,
     startAccount,
     observe,
@@ -69,6 +74,7 @@
   import { chatDataService } from '#src/services/chatDataService.ts';
   import { STARTER_BOT } from '#src/constants/starterBot.ts';
   import { chatLinkTarget } from '#src/utils/chatLink.ts';
+  import { shareOrigin } from '#src/utils/shareOrigin.ts';
   import { openExternalHttpUrl } from '#src/utils/externalLinks.ts';
   import {
     handleAndroidCallAction,
@@ -209,7 +215,7 @@
       void refreshAndroidRelayNotificationListener().catch(fail);
   }
   $: notificationPlan = androidNotifications
-    ? `${$state.contactVersion}:${createAndroidNotificationConversationSignature($state.chats)}:${JSON.stringify($state.relayEntries)}`
+    ? `${$state.contactVersion}:${createAndroidNotificationConversationSignature($state.inbox)}:${JSON.stringify($state.relayEntries)}`
     : '';
   $: if (notificationsReady && notificationPlan)
     void refreshAndroidRelayNotificationListener().catch(fail);
@@ -234,6 +240,7 @@
   const state = coalesceStore(
     toStore(() => ({
       chats: chats.visibleChats,
+      inbox: chats.inboxChats,
       requests: chats.requestChats,
       selected: chats.selectedChat,
       chatIds: new Set(chats.chats.map((chat) => chat.id)),
@@ -273,7 +280,7 @@
     workspaceAccount = account;
     startAccount(account);
   }
-  $: groupKey = $state.chats
+  $: groupKey = $state.inbox
     .filter((c) => c.type === 'group')
     .map((c) => c.publicKey + ':' + c.meta.current_epoch_public_key)
     .sort()
@@ -285,7 +292,7 @@
   ) {
     stopWatching();
     watchKey = account + groupKey + JSON.stringify($state.relayEntries);
-    stopWatching = observe(account, $state.chats);
+    stopWatching = observe(account, $state.inbox);
   }
   $: if ((!account || !$workspaceEnabled) && watchKey) {
     stopWatching();
@@ -308,8 +315,9 @@
     presenceKey = nextPresence;
     presence = nextPresence && $state.selected ? listenPresence($state.selected) : undefined;
   }
-  $: if (lastStatus !== $preferences.status) {
-    lastStatus = $preferences.status;
+  $: presenceStatus = JSON.stringify([$preferences.status, $preferences.statusText]);
+  $: if (lastStatus !== presenceStatus) {
+    lastStatus = presenceStatus;
     presence?.send();
   }
   let lastWorkspaceRoom = '';
@@ -322,12 +330,12 @@
     lastWorkspaceRoom = fileChat;
   }
   function workspaceShortcut(e: KeyboardEvent) {
-    if (
-      teamView &&
-      (e.ctrlKey || e.metaKey) &&
-      e.key.toLowerCase() === 'k' &&
-      !document.querySelector('dialog[open]')
-    ) {
+    if (!teamView || e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
+    if (e.altKey && !e.ctrlKey && !e.metaKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      e.preventDefault();
+      void workspaceSidebar?.stepConversation(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       workspacePanel.set('Search');
     }
@@ -966,13 +974,8 @@
     await goto(`/${next}`);
     if (next === 'contacts') await loadContacts();
   }
-  async function send() {
-    const chat = $state.selected;
-    if (!chat || !draft.trim() || busy) return;
-    const revision = ++sendRevision;
-    const originalDraft = draft;
-    if (workspaceRoom && !canPost(workspaceRoom, account)) return;
-    let text = serializeMentionDraft(originalDraft, mentionProfiles);
+  function composerText(value: string) {
+    let text = serializeMentionDraft(value, mentionProfiles);
     if (workspaceRoom && workspace)
       text = expandMentions(
         text,
@@ -986,6 +989,25 @@
         ],
         (k) => 'nostr:' + nostr.encodeNpub(k),
       );
+    return text;
+  }
+  function scheduleDraft() {
+    const target = fileChat, owner = account, original = draft;
+    if (!teamConversation || editing || reply || !target || !original.trim()) return;
+    scheduler?.compose(target, composerText(original), () => {
+      if (account !== owner || fileChat !== target || draft !== original) return;
+      draft = '';
+      chats.clearComposerDraft(target);
+      if (workspaceRoom) saveDraft(target, '');
+    });
+  }
+  async function send() {
+    const chat = $state.selected;
+    if (!chat || !draft.trim() || busy) return;
+    const revision = ++sendRevision;
+    const originalDraft = draft;
+    if (workspaceRoom && !canPost(workspaceRoom, account)) return;
+    const text = composerText(originalDraft);
     const uploadKey = uploadContext();
     const uploads = uploadedAttachments.get(uploadKey);
     const attachments = draftAttachments(text, uploads);
@@ -1121,6 +1143,17 @@
     if ($state.selected?.id !== chatId || signal?.aborted) return;
     highlightedMessage = target.id;
     document.getElementById(`message-${target.id}`)?.scrollIntoView({ block: 'center' });
+  }
+  async function jumpToUnread(chat: string, event: string) {
+    const owner = account;
+    const row = await chatDataService.getMessageByEventIdOrEditReference(event);
+    if (owner !== account || chat !== fileChat) return;
+    if (!row || row.chat_public_key !== chat || row.meta.deleted ||
+        (workspaceRoom && !visibleAuthor(workspaceRoom, row.author_public_key))) {
+      reportActionFeedback({ message: 'This marked message is unavailable in your downloaded history.' });
+      return;
+    }
+    await jump(String(row.id));
   }
   async function openReplyTarget(message: Message) {
     const preview = message.meta.reply;
@@ -1763,9 +1796,10 @@
         {#if section === 'chats' && $workspaceEnabled}
           <WorkspaceSidebar
             bind:this={workspaceSidebar}
+            onscheduled={() => scheduler?.openList()}
             requests={$state.requests}
             {dmOnly}
-            chats={$state.chats}
+            chats={$state.inbox}
             selected={$state.selected?.id ?? ''}
             {query}
             onopen={open}
@@ -1878,12 +1912,13 @@
     ></div>
     <main class="main-panel">
       {#if $workspaceEnabled && workspace && section === 'chats'}
+        {#key account + workspace.id}<ScheduledMessages bind:this={scheduler} {account} space={workspace.id} />{/key}
         <WorkspaceTools
           bind:showReplies
           items={$state.thread.items}
           room={publicLink ? undefined : workspaceRoom}
           {fileChat}
-          chats={$state.chats}
+          chats={$state.inbox}
           onjump={async (row) => {
             const chat = chats.chats.find((c) => c.id === row.chat_public_key);
             if (chat) {
@@ -1974,7 +2009,7 @@
             ? () =>
                 void act(async () => {
                   await navigator.clipboard.writeText(
-                    `${location.origin}/chat/${nostr.encodeNpub($state.selected!.publicKey)}`,
+                    `${chatLinkOrigin}/chat/${nostr.encodeNpub($state.selected!.publicKey)}`,
                   );
                 })
             : undefined}
@@ -2149,6 +2184,9 @@
                 $locale,
               )}
               {#if presentation.startsDay}<DateDivider label={presentation.dayLabel} />{/if}
+              {#if manualUnread && (message.eventId === manualUnread || (typeof message.meta.edited === 'object' && message.meta.edited.previousEventIds.includes(manualUnread)))}
+                <div class="unread-divider" aria-label="Unread marker">Marked as unread</div>
+              {/if}
               {#if message.id === firstUnreadId}<div
                   class="unread-divider"
                   data-testid="thread-unread-separator"
@@ -2238,6 +2276,10 @@
               >{$translate('Block')}</button
             >
           </div>{/if}
+        {#if manualUnread}<div class="manual-unread">
+            <button onclick={() => act(() => jumpToUnread(fileChat, manualUnread!))}>Jump to unread marker</button>
+            <button onclick={() => act(() => setUnreadMarker(fileChat))}>Mark as read</button>
+          </div>{/if}
         {#if !workspaceRoom || canPost(workspaceRoom, account)}
           <ComposerContext
             {reply}
@@ -2251,6 +2293,7 @@
             team={!!fileChat}
             placeholder={workspaceRoom ? 'Message #' + channelName : teamConversation ? 'Message ' + selectedName : 'Write a message'}
             onshare={() => workspacePanel.set('Share encrypted file')}
+            onschedule={teamConversation && !editing && !reply ? scheduleDraft : undefined}
             bind:draft
             bind:input={composerInput}
             bind:fileInput

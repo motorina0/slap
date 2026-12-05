@@ -1,4 +1,7 @@
-import { installChannelNotifications, resetChannelNotifications } from '#src/utils/workspaceNotifications.ts';
+import {
+  installChannelNotifications,
+  resetChannelNotifications,
+} from '#src/utils/workspaceNotifications.ts';
 import { derived, get, writable } from 'svelte/store';
 import { useNostrStore } from '#src/stores/nostrStore.svelte.ts';
 import { useChatStore } from '#src/stores/chatStore.svelte.ts';
@@ -154,6 +157,14 @@ export function saveDraft(id: string, text: string, field: 'drafts' | 'threadDra
   if (text) drafts[id] = text;
   else delete drafts[id];
   void savePreferences({ ...p, [field]: drafts }, 800);
+}
+export function setUnreadMarker(chat: string, event?: string) {
+  if (!isKey(chat) || (event && !isKey(event))) throw new Error('Invalid message reference.');
+  const personal = get(preferences);
+  const unreadFrom = { ...personal.unreadFrom };
+  if (event) unreadFrom[chat] = event;
+  else delete unreadFrom[chat];
+  return savePreferences({ ...personal, unreadFrom });
 }
 export const toggle = (list: string[], key: string) =>
   list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
@@ -364,9 +375,9 @@ export function listenPresence(chat: Chat) {
     Awaited<ReturnType<ReturnType<typeof useNostrStore>['workspace']['presence']>> | undefined;
   let lastTyping = 0;
   const send = (typing = false) => {
-    const status = get(preferences).status;
+    const { status, statusText } = get(preferences);
     if (status !== 'hidden' || announced)
-      void session?.send(status, typing && status !== 'hidden').catch(report);
+      void session?.send(status, typing && status !== 'hidden', statusText).catch(report);
     announced = status !== 'hidden';
   };
   let announced = false;
@@ -374,7 +385,7 @@ export function listenPresence(chat: Chat) {
   void useNostrStore()
     .workspace.presence(accountKey(), chat, (p) => {
       if (!stopped && get(rooms)[chat.publicKey]?.members.includes(p.author))
-        signals.update((all) => ({ ...all, [p.author]: p }));
+        signals.update((all) => (all[p.author]?.time > p.time ? all : { ...all, [p.author]: p }));
     })
     .then((s) => {
       if (stopped) s.close();

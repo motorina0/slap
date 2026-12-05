@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte';
   import EmojiPicker from './EmojiPicker.svelte';
   export let team = false;
+  export let onschedule: (() => void) | undefined = undefined;
   export let onshare = () => {};
   let formatting = true;
   function format(left: string, right = left) {
@@ -324,6 +325,14 @@
         onchange={(event) => prepareUpload(event.currentTarget.files?.[0])}
       />{/if}
   </div>
+  {#if onschedule}<button
+      type="button"
+      class="schedule-button"
+      aria-label="Schedule message"
+      title="Schedule message"
+      disabled={disabled || busy || !draft.trim()}
+      onclick={onschedule}><Icon name="down" /></button
+    >{/if}
   <button
     class="send-button"
     aria-label="Send message"

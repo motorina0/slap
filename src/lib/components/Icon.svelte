@@ -4,6 +4,7 @@
   const paths: Record<string, string> = {
     home: 'm3 10 9-8 9 8v11h-6v-7H9v7H3Z',
     headset: 'M3 14v-2a9 9 0 0 1 18 0v2M3 13h4v8H5a2 2 0 0 1-2-2zm18 0h-4v8h2a2 2 0 0 0 2-2z',
+    unread: 'M3 7l9 6 5-3M20 13v6H3V6h11M21 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
     bookmark: 'M6 3h12v18l-6-4-6 4z',
     files: 'M3 6h7l2 3h9v11H3z',
     threads: 'M20 15a9 9 0 1 0-5 5l6 1zM8 10h8m-8 4h5',

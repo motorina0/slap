@@ -36,11 +36,13 @@ export interface Personal {
   saved: string[];
   followed?: string[];
   channelAlerts?: ChannelNotificationRules;
+  unreadFrom?: Record<string, string>;
   reminders?: Record<string, { chat: string; at: string }>;
   drafts: Record<string, string>;
   threadDrafts?: Record<string, string>;
   quiet: boolean;
   status: 'online' | 'away' | 'busy' | 'hidden';
+  statusText?: string;
 }
 export const emptyPersonal = (): Personal => ({
   favorites: [],
@@ -107,6 +109,9 @@ export function personal(value: unknown): Personal {
     !keys(p.favorites) ||
     !strings(p.saved) ||
     (p.followed !== undefined && !keys(p.followed)) ||
+    (p.unreadFrom !== undefined &&
+      (!record(p.unreadFrom) ||
+        !Object.entries(p.unreadFrom).every(([chat, event]) => isKey(chat) && isKey(event)))) ||
     (p.channelAlerts !== undefined &&
       (!record(p.channelAlerts) ||
         !Object.entries(p.channelAlerts).every(
@@ -123,6 +128,8 @@ export function personal(value: unknown): Personal {
             Number.isFinite(Date.parse(r.at)),
         ))) ||
     typeof p.quiet !== 'boolean' ||
+    (p.statusText !== undefined &&
+      (typeof p.statusText !== 'string' || p.statusText.length > 80)) ||
     !['online', 'away', 'busy', 'hidden'].includes(p.status) ||
     ![p.categories, p.drafts, p.threadDrafts === undefined ? {} : p.threadDrafts].every(
       (dict) =>
@@ -184,6 +191,7 @@ export interface Presence {
   author: string;
   status: string;
   typing: boolean;
+  text?: string;
   time: number;
 }
 type Dependencies = {
@@ -397,10 +405,22 @@ export function workspaceTransport(deps: Dependencies) {
         Math.abs(Date.now() / 1000 - inner.created_at) > 50
       )
         return;
-      const { status, typing } = JSON.parse(inner.content);
+      const { status, typing, text, updatedAt } = JSON.parse(inner.content);
       if (!['online', 'away', 'busy', 'hidden'].includes(status) || typeof typing !== 'boolean')
         return;
-      onSignal({ group, author: inner.pubkey, status, typing, time: inner.created_at * 1000 });
+      const created = inner.created_at * 1000;
+      const time =
+        Number.isSafeInteger(updatedAt) && updatedAt >= created && updatedAt < created + 1000
+          ? updatedAt
+          : created;
+      onSignal({
+        group,
+        author: inner.pubkey,
+        status,
+        typing,
+        time,
+        text: status !== 'hidden' && typeof text === 'string' ? text.slice(0, 80) : undefined,
+      });
     }
     const sub = client.subscribe(
       { kinds: [SIGNAL], authors: [recipient.pubkey] },
@@ -412,11 +432,18 @@ export function workspaceTransport(deps: Dependencies) {
         live = false;
         sub.stop();
       },
-      async send(status: string, typing: boolean) {
+      async send(status: string, typing: boolean, text?: string) {
+        const updatedAt = Date.now();
         const event = new ClientEvent(client, {
           kind: SIGNAL,
           tags: [['h', group]],
-          content: JSON.stringify({ status, typing }),
+          created_at: Math.floor(updatedAt / 1000),
+          content: JSON.stringify({
+            status,
+            typing,
+            updatedAt,
+            ...(status !== 'hidden' && text ? { text: text.slice(0, 80) } : {}),
+          }),
         });
         await event.sign(await identity(account));
         const envelope = new ClientEvent(client, {
@@ -429,5 +456,15 @@ export function workspaceTransport(deps: Dependencies) {
       },
     };
   }
-  return { watch, saveDirectory, savePersonal, presence };
+  async function localScheduleText(
+    account: string,
+    value: string,
+    operation: 'encrypt' | 'decrypt',
+  ) {
+    const signer = await identity(account);
+    const result = await signer[operation](await signer.user(), value, 'nip44');
+    check(account);
+    return result;
+  }
+  return { watch, saveDirectory, savePersonal, presence, localScheduleText };
 }

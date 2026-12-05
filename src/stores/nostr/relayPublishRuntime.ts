@@ -416,6 +416,7 @@ export function createRelayPublishRuntime({
     await ensureRelayConnections(relayUrls);
 
     const signer = await getOrCreateSigner();
+    options.checkAudience?.(signer.pubkey, normalizedRecipientPubkey);
     const shouldPublishSelfCopy = options.publishSelfCopy !== false;
     const createdAt = toUnixTimestamp(options.createdAt);
     const recipient = new NostrUser({ pubkey: normalizedRecipientPubkey });
@@ -477,6 +478,7 @@ export function createRelayPublishRuntime({
             )
           : await giftWrap(recipientRumorEvent, recipient, signer, { rumorKind });
       await prepareOutgoingPrivateMessage(recipientRumorEvent, normalizedRecipientPubkey, true);
+      options.checkAudience?.(signer.pubkey, normalizedRecipientPubkey);
       const recipientPublishResult = await publishEventWithRelayStatuses(
         recipientGiftWrapEvent,
         relayUrls,
