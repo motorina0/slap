@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
-import { createWorkspaceRoom } from './fixtures/workspace';
+import { createWorkspaceRoom, joinWorkspace } from './fixtures/workspace';
 import { expectAudible } from './fixtures/call-audio';
 import {
-  acceptFirstRequest,
   bootstrapUser,
   disposeUsers,
-  openRequests,
   TEST_ACCOUNTS,
 } from './parity/helpers';
 
@@ -24,8 +22,8 @@ test.use({
 
 test('two teammates join a channel huddle, minimize it to chat and leave', async ({ browser }) => {
   test.skip(process.env.ANAGRAM_LIVE_CALL_TEST !== '1', 'Requires an isolated Iroh relay');
-  const owner = await bootstrapUser(browser, TEST_ACCOUNTS['Mara Pop'], { callMedia: true });
-  const guest = await bootstrapUser(browser, TEST_ACCOUNTS['Alex Marin'], { callMedia: true });
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS['Mara Pop'], { surface: 'workspace', callMedia: true });
+  const guest = await bootstrapUser(browser, TEST_ACCOUNTS['Alex Marin'], { surface: 'workspace', callMedia: true });
   const p = owner.page,
     q = guest.page;
   try {
@@ -35,8 +33,7 @@ test('two teammates join a channel huddle, minimize it to chat and leave', async
     await p.getByRole('textbox', { name: 'Members', exact: true }).fill(guest.session.npub);
     await p.getByRole('button', { name: 'Send invitations' }).click();
     await expect(p.getByRole('dialog')).toBeHidden();
-    await openRequests(q, { publicKey: id });
-    await acceptFirstRequest(q, { publicKey: id });
+    await joinWorkspace(q, id);
     await p.getByRole('button', { name: 'Huddle', exact: true }).click();
     await p.getByRole('button', { name: 'Start audio huddle' }).click();
     await q.locator('a.room-link').click();

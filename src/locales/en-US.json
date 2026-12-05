@@ -888,8 +888,6 @@
   "message.uploading": "Uploading…",
   "message.upload": "Upload",
   "contacts.addContactAction": "Add contact",
-  "chat.dadBotIntro": "Say anything to the Dad Bot and he will reply with a joke.",
-  "chat.dadBotExamples": "Building useful bots for Nostr and Slap is easy and incredibly powerful. Check out some examples here:",
   "startup.relaySummary": "{success} synchronized · {error} failed · {pending} pending",
   "startup.relayState.success": "Synchronized",
   "startup.relayState.error": "Failed",

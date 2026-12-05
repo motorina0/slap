@@ -53,7 +53,7 @@ it('upgrades existing history, indexes edit/reaction references and pages equal 
   old.close();
   await chatDataService.init();
   const upgraded = await chatDataService.getDatabase();
-  expect(upgraded.version).toBe(5);
+  expect(upgraded.version).toBe(6);
   const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
   expect((await chatDataService.getMessageByEventIdOrEditReference(previous))?.id).toBe(400);
   expect((await chatDataService.findMessageByReactionEventId(reaction))?.id).toBe(400);

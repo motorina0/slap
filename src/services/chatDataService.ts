@@ -136,7 +136,7 @@ interface MessageRecord {
 }
 
 const CHAT_DATA_DB_NAME = 'chat-data-indexeddb-v2';
-const CHAT_DATA_DB_VERSION = 5;
+const CHAT_DATA_DB_VERSION = 6;
 
 const CHATS_STORE = 'chats';
 const MESSAGES_STORE = 'messages';
@@ -1681,7 +1681,7 @@ class ChatDataService {
     return new Promise<IDBDatabase>((resolve, reject) => {
       const request = window.indexedDB.open(CHAT_DATA_DB_NAME, CHAT_DATA_DB_VERSION);
 
-      request.onupgradeneeded = () => {
+      request.onupgradeneeded = (event) => {
         const db = request.result;
         const transaction = request.transaction;
         if (!transaction) {
@@ -1708,6 +1708,22 @@ class ChatDataService {
               unique: false,
             },
           );
+        }
+        if (event.oldVersion > 0 && event.oldVersion < 6) {
+          const key = '9b7232eb4c5b90a37fa2cb5bf0d9a9baadc52c676f9c2138d7f99551ceb0b1d2';
+          const legacy = chatsStore.get(key);
+          legacy.onsuccess = () => {
+            const row = legacy.result as ChatRecord | undefined;
+            if (row?.type !== 'user' || row.name !== 'Dad Jokes (Example Anagram Bot)' ||
+              row.last_message || row.unread_count || row.meta?.inbox_state !== 'accepted' ||
+              row.meta.accepted_at !== row.last_message_at ||
+              !Object.keys(row.meta).every((key) => ['inbox_state', 'accepted_at', 'avatar'].includes(key))) return;
+            // The preview may be empty even with history. Check the index in the same transaction.
+            const history = messagesStore.index(MESSAGES_CHAT_PUBLIC_KEY_INDEX).getKey(key);
+            history.onsuccess = () => {
+              if (history.result === undefined) chatsStore.delete(key);
+            };
+          };
         }
         if (!messagesStore.indexNames.contains(MESSAGES_CHAT_CREATED_AT_INDEX)) {
           messagesStore.createIndex(

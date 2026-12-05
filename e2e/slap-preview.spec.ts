@@ -16,7 +16,7 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
   test.skip(!process.env.SLAP_PREVIEW, 'Optional screenshot run');
   test.setTimeout(240000);
   const dir = process.env.SLAP_PREVIEW!;
-  const a = await bootstrapUser(browser, TEST_ACCOUNTS['Mara Pop'], { testFiles: true });
+  const a = await bootstrapUser(browser, TEST_ACCOUNTS['Mara Pop'], { surface: 'workspace', testFiles: true });
   const b = await bootstrapUser(browser, TEST_ACCOUNTS['Alex Marin'], { testFiles: true });
   const p = a.page,
     q = b.page;
@@ -44,7 +44,7 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
     }
     await p.setViewportSize({ width: 1440, height: 900 });
     // Capture only the chooser. No account or group recovery material appears in previews.
-    await expect(button(p, '＋ New workspace')).toBeVisible();
+    await expect(button(p, 'Create a workspace')).toBeVisible();
     await shot('slap-onboarding');
     await createWorkspaceRoom(p, 'workspace', 'North Studio');
     await expect(p.getByText('Welcome to #general')).toBeVisible();

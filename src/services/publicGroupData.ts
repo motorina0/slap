@@ -37,8 +37,8 @@ export class PublicGroupData {
     if (!/^[a-f0-9]{64}$/.test(account)) throw new Error('Public groups require an account.');
     rememberAccountDatabase(`anagram-public-groups-${account}`);
     this.db = new Promise((resolve, reject) => {
-      const req = indexedDB.open(`anagram-public-groups-${account}`, 5);
-      req.onupgradeneeded = () => {
+      const req = indexedDB.open(`anagram-public-groups-${account}`, 6);
+      req.onupgradeneeded = (event) => {
         if (!req.result.objectStoreNames.contains('receipts')) {
           const receipts = req.result.createObjectStore('receipts', { keyPath: ['room', 'id'] });
           receipts.createIndex('unread', ['room', 'unread']);
@@ -55,6 +55,25 @@ export class PublicGroupData {
           req.result.createObjectStore('rooms', { keyPath: 'address' });
           const messages = req.result.createObjectStore('messages', { keyPath: ['room', 'id'] });
           messages.createIndex('timeline', ['room', 'created_at', 'id']);
+        }
+        if (event.oldVersion > 0 && event.oldVersion < 6) {
+          const rooms = req.transaction!.objectStore('rooms');
+          const address =
+            '34550:c1fc7771f5fa418fd3ac49221a18f19b42ccb7a663da8f04cbbf6c08c80d20b1:c609a674-94c2-4af3-a810-ffbbdd7ac4cb';
+          const legacy = rooms.get(address);
+          legacy.onsuccess = () => {
+            const row = legacy.result as SavedPublicRoom | undefined;
+            // The old seed used updated=0. Only its background watcher set activitySince.
+            const seedFields = ['address', 'room', 'joined', 'updated', 'activitySince'];
+            if (!row?.joined || row.updated !== 0 ||
+              row.room?.event?.id !== '56964b136b3ff2b5d8c4927ca81099d7c2ccfd8382c57fb0523c0a254588d3a5' ||
+              !Object.keys(row).every((key) => seedFields.includes(key))) return;
+            const messages = req.transaction!.objectStore('messages');
+            const history = messages.getKey(IDBKeyRange.bound([address], [address, []]));
+            history.onsuccess = () => {
+              if (history.result === undefined) rooms.delete(address);
+            };
+          };
         }
         const actions = req.result.objectStoreNames.contains('actions')
           ? req.transaction!.objectStore('actions')
@@ -227,16 +246,6 @@ export class PublicGroupData {
     return this.transaction('rooms', 'readonly', (s, done) => {
       const r = s.get(address);
       r.onsuccess = () => done(r.result);
-    });
-  }
-  seed(room: PublicRoom): Promise<void> {
-    return this.transaction('rooms', 'readwrite', (store) => {
-      const request = store.get(room.address);
-      request.onsuccess = () => {
-        // Existing rows include explicit leaves and accepted ownership transfers.
-        // Never overwrite either, or a newer profile, with the bundled snapshot.
-        if (!request.result) store.add({ address: room.address, room, joined: true, updated: 0 });
-      };
     });
   }
   save(value: SavedPublicRoom): Promise<SavedPublicRoom> {

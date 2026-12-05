@@ -34,6 +34,7 @@
     ['language', 'settings.language.titlePlural', 'language'],
     ['developer', 'developer.developer', 'terminal'],
   ];
+  export let beforeWorkspace = false;
   export let width = readDesktopSidebarWidthPreference();
   let developerPanel: { refresh: () => Promise<void> } | undefined;
   let resizing = false;
@@ -133,7 +134,9 @@
       >
       <PrivacySupportLinks />
     </div>
-    <nav class="nav-rail" aria-label="Main navigation">
+    {#if beforeWorkspace}
+      <button class="settings-item" onclick={() => goto('/chats')}><Icon name="back" />Back to workspaces</button>
+    {:else}<nav class="nav-rail" aria-label="Main navigation">
       {#each ['chats', 'contacts', 'settings'] as target}<button
           class="nav-rail__btn"
           class:nav-rail__btn--active={target === 'settings'}
@@ -143,7 +146,7 @@
               class="badge nav-badge">{$state.unread}</span
             >{/if}</button
         >{/each}
-    </nav>
+    </nav>{/if}
   </aside>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
   <div

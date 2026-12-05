@@ -103,8 +103,8 @@ describe('nostr mention utilities', () => {
     expect(
       parseNostrMentions(text).map((mention) => text.slice(mention.start, mention.end)),
     ).toEqual([npub, nprofile]);
-    const profiles = buildMentionProfiles([{ publicKey: BOB_PUBKEY, displayName: 'Dad Jokes' }]);
-    expect(formatNostrMentionsForDisplay(text, profiles)).toBe('Hello (@Dad Jokes), @Dad Jokes!');
+    const profiles = buildMentionProfiles([{ publicKey: BOB_PUBKEY, displayName: 'Team Helper' }]);
+    expect(formatNostrMentionsForDisplay(text, profiles)).toBe('Hello (@Team Helper), @Team Helper!');
     expect(buildMentionMetadata(npub, BOB_PUBKEY).mentions_me).toBe(true);
     for (const value of [
       `prefix${npub}`,

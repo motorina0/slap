@@ -43,6 +43,7 @@ export async function bootstrapUser(
     passiveRestore?: boolean;
     testFiles?: boolean;
     callMedia?: boolean;
+    surface?: 'workspace' | 'messenger';
   } = {},
 ): Promise<BootstrappedUser> {
   const context = await browser.newContext({
@@ -67,7 +68,7 @@ export async function bootstrapUser(
   await page.getByTestId('auth-open-key-button').click();
   await page.getByTestId('auth-private-key-input').fill(account.privateKey);
   await page.getByTestId('auth-login-button').click();
-  await finishOnboarding(page);
+  await finishOnboarding(page, options.surface);
   await waitForAppBridge(page);
   if (!options.passiveRestore)
     await page.evaluate(

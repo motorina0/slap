@@ -1517,7 +1517,7 @@ test('pasted profile identifiers resolve through shared mentions and untrusted p
         kind: 0,
         created_at: now,
         tags: [],
-        content: JSON.stringify({ name: 'Dad Jokes', bot: true }),
+        content: JSON.stringify({ name: 'Team Helper', bot: true }),
       },
       botKey,
     ),
@@ -1545,7 +1545,7 @@ test('pasted profile identifiers resolve through shared mentions and untrusted p
     .getByTestId('public-message')
     .filter({ hasText: 'Owner mention:' })
     .getByTestId('message-mention-link');
-  await expect(mention).toHaveText('@Dad Jokes');
+  await expect(mention).toHaveText('@Team Helper');
   expect(requestedAuthors.has(botPubkey)).toBe(true);
   expect(requestedAuthors.has(hidden)).toBe(false);
   await mention.click();
@@ -1587,7 +1587,7 @@ test('pasted profile identifiers resolve through shared mentions and untrusted p
       .getByTestId('public-message')
       .filter({ hasText: 'Trusted mention:' })
       .getByTestId('message-mention-link'),
-  ).toHaveText('@Dad Jokes');
+  ).toHaveText('@Team Helper');
 });
 
 test('failed original-message lookups do not block edited public posts or later messages', async ({
@@ -1672,7 +1672,7 @@ for (const width of [1280, 390]) {
           kind: 0,
           created_at: now,
           tags: [],
-          content: JSON.stringify({ name: 'Dad Jokes' }),
+          content: JSON.stringify({ name: 'Team Helper' }),
         },
         botKey,
       ),
@@ -1700,17 +1700,17 @@ for (const width of [1280, 390]) {
     await input.fill('@');
     await expect(suggestions.getByRole('option')).toHaveCount(3);
     await expect(
-      suggestions.getByRole('option', { name: 'Dad Jokes @DadJokes', exact: true }),
+      suggestions.getByRole('option', { name: 'Team Helper @TeamHelper', exact: true }),
     ).toBeVisible();
     await expect(
       suggestions.getByRole('option', { name: new RegExp(unnamed.slice(0, 12)) }),
     ).toBeVisible();
     await expect(suggestions).not.toContainText(blocked.slice(0, 12));
-    await input.fill('Are you here @dadj');
+    await input.fill('Are you here @teamh');
     await expect(suggestions.getByRole('option')).toHaveCount(1);
     if (width < 768) await suggestions.getByRole('option').click();
     else await input.press('Enter');
-    await expect(input).toHaveValue('Are you here @DadJokes ');
+    await expect(input).toHaveValue('Are you here @TeamHelper ');
     await expect(suggestions).toHaveCount(0);
     await page.getByTestId('message-send-button').click();
     await expect(input).toHaveValue('');
@@ -1719,16 +1719,16 @@ for (const width of [1280, 390]) {
         .getByTestId('public-message')
         .filter({ hasText: 'Are you here' })
         .getByTestId('message-mention-link'),
-    ).toHaveText('@Dad Jokes');
+    ).toHaveText('@Team Helper');
 
     // Mouse/touch selection uses the same popup; policy updates remove former trusted users.
-    await input.fill('@d');
-    await suggestions.getByRole('option', { name: 'Dad Jokes @DadJokes', exact: true }).click();
-    await expect(input).toHaveValue('@DadJokes ');
+    await input.fill('@team');
+    await suggestions.getByRole('option', { name: 'Team Helper @TeamHelper', exact: true }).click();
+    await expect(input).toHaveValue('@TeamHelper ');
     await input.fill('@');
     await publish(metadata([unnamed], now + 1));
     await expect(suggestions.getByRole('option')).toHaveCount(2);
-    await expect(suggestions).not.toContainText('Dad Jokes');
+    await expect(suggestions).not.toContainText('Team Helper');
     await input.press('Escape');
     await expect(suggestions).toHaveCount(0);
   });

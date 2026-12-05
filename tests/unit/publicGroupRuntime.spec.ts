@@ -15,7 +15,6 @@ import NostrClient, {
   type NostrSubscriptionOptions,
   type NostrSubscription,
 } from '#src/lib/nostr/client.ts';
-import { STARTER_PUBLIC_GROUP } from '#src/constants/starterPublicGroup.ts';
 import { PublicGroupData } from '#src/services/publicGroupData.ts';
 import { createPublicGroupRuntime } from '#src/stores/nostr/publicGroupRuntime.ts';
 import { onLiveThreadMessage } from '#src/lib/state/threadActivity.ts';
@@ -30,7 +29,6 @@ function setup(
   events: Event[],
   key = generateSecretKey(),
   eose: boolean | ((url: string, filters: NostrFilter[]) => boolean) = true,
-  starterRoom?: Event,
 ) {
   let account: string | null = getPublicKey(key);
   const listeners = new Set<{
@@ -88,7 +86,6 @@ function setup(
     },
   } as unknown as NostrClient;
   const runtime = createPublicGroupRuntime({
-    starterRoom,
     client,
     account: () => account,
     signer: async () => new NostrPrivateKeySigner(key),
@@ -1754,44 +1751,11 @@ it('loads a remotely pinned old message without changing the message window', as
   expect(get(f.runtime.state).messages.map((m) => m.id)).toEqual(window);
 });
 
-it('seeds the verified starter group offline, once per account, without opening its timeline', async () => {
-  const key = generateSecretKey();
-  const seed = STARTER_PUBLIC_GROUP as Event;
-  expect(parsePublicRoom(seed).address).toBe(
-    '34550:c1fc7771f5fa418fd3ac49221a18f19b42ccb7a663da8f04cbbf6c08c80d20b1:c609a674-94c2-4af3-a810-ffbbdd7ac4cb',
-  );
-  const { runtime, subscriptions, setAccount } = setup([], key, false, seed);
+it('starts with no public memberships or relay subscriptions on a fresh account', async () => {
+  const { runtime, subscriptions } = setup([]);
   await runtime.init();
-  expect(get(runtime.state).rooms.map((row) => row.room.name)).toEqual(['Anagram rants']);
-  expect(get(runtime.state).room).toBeNull();
+  expect(get(runtime.state).rooms).toEqual([]);
   expect(subscriptions).toEqual([]);
-  const address = get(runtime.state).rooms[0].address;
-  await runtime.leave(address);
-  runtime.stop();
-  await runtime.init();
-  expect(get(runtime.state).rooms).toEqual([]);
-  setAccount(getPublicKey(generateSecretKey()));
-  await runtime.init();
-  expect(get(runtime.state).rooms).toHaveLength(1);
-  setAccount(getPublicKey(key));
-  await runtime.init();
-  expect(get(runtime.state).rooms).toEqual([]);
-});
-
-it('does not replace newer cached starter profiles during concurrent seeding', async () => {
-  const account = getPublicKey(generateSecretKey());
-  const key = generateSecretKey();
-  const older = parsePublicRoom(room(key, 'starter', [], 1));
-  const newer = parsePublicRoom(room(key, 'starter', [], 2));
-  const db = new PublicGroupData(account);
-  try {
-    await db.save({ address: newer.address, room: newer, joined: true, updated: 123 });
-    await Promise.all([db.seed(older), db.seed(older)]);
-    expect((await db.get(newer.address))?.room.event.id).toBe(newer.event.id);
-    expect((await db.get(newer.address))?.updated).toBe(123);
-  } finally {
-    await db.close();
-  }
 });
 
 it.each(['one', 'all'])(

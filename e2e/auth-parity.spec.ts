@@ -21,10 +21,10 @@ test('registration downloads the secret without rendering it and continues throu
   const [download] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
   expect(download.suggestedFilename()).toBe('anagram-account-secret.txt');
   await page.getByRole('button', { name: 'Login Now', exact: true }).click();
-  await finishOnboarding(page);
-  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await finishOnboarding(page, 'workspace');
+  await expect(page.getByTestId('workspace-welcome')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await expect(page.getByTestId('workspace-welcome')).toBeVisible();
 });
 
 for (const failure of ['unavailable', 'throws'] as const) {

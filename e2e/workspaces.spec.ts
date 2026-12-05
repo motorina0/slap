@@ -1,4 +1,4 @@
-import { createWorkspaceRoom } from './fixtures/workspace';
+import { createWorkspaceRoom, joinWorkspace } from './fixtures/workspace';
 import { useTestFileServer } from './fixtures/workspace-files';
 import { test, expect, type Page } from '@playwright/test';
 import {
@@ -13,12 +13,12 @@ const button = (p: Page, name: string) => p.getByRole('button', { name, exact: t
 test('workspace channels, membership, private thread, pins and encrypted preferences survive reload', async ({
   browser,
 }) => {
-  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceOwner);
-  const member = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceMember);
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceOwner, { surface: 'workspace' });
+  const member = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceMember, { surface: 'workspace' });
   const p = owner.page,
     b = member.page;
   try {
-    await expect(button(p, '＋ New workspace')).toBeVisible();
+    await expect(button(p, 'Create a workspace')).toBeVisible();
     await createWorkspaceRoom(p, 'workspace', 'Studio');
     await expect(p.getByRole('heading', { name: 'Studio' })).toBeVisible();
     const root = p.url().split('/').pop()!;
@@ -61,14 +61,12 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
     await button(p, 'Reply in thread').click();
     await expect(p.getByRole('dialog')).toContainText('Ready tomorrow');
     await button(p, 'Close dialog').click();
-    await openRequests(b, { publicKey: root });
-    await acceptFirstRequest(b, { publicKey: root });
+    await joinWorkspace(b, root);
 
     await expect(b.locator('.request-banner')).toBeHidden();
-    await expect(b.getByLabel('Workspace', { exact: true })).toContainText('Studio', {
-      timeout: 25000,
-    });
-    await b.getByLabel('Workspace', { exact: true }).selectOption(root);
+    await b.goto('/');
+    await expect(b.getByTestId('chat-thread')).toHaveAttribute('data-chat-public-key', root);
+    await expect(b.getByTestId('workspace-welcome')).toHaveCount(0);
     await b.getByRole('button', { name: /Review channel invitations/ }).click();
     await expect(b.getByRole('dialog').getByRole('checkbox')).toHaveCount(1);
     await button(b, 'Join selected channels').click();
@@ -126,7 +124,7 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
   }
 });
 test('tasks, search and an encrypted attachment round trip', async ({ browser }) => {
-  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceFiles, { testFiles: true });
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceFiles, { surface: 'workspace', testFiles: true });
   const p = user.page;
   try {
     await createWorkspaceRoom(p, 'workspace', 'Delivery');
@@ -198,7 +196,7 @@ test('tasks, search and an encrypted attachment round trip', async ({ browser })
 test('Slack history remains local and can be reopened from an encrypted export', async ({
   browser,
 }) => {
-  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceArchive);
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceArchive, { surface: 'workspace' });
   const p = user.page;
   try {
     await createWorkspaceRoom(p, 'workspace', 'History');
@@ -226,7 +224,7 @@ test('Slack history remains local and can be reopened from an encrypted export',
     await button(p, 'Close dialog').click();
     await p.locator('.team-title button').first().click();
     await p.getByLabel('Workspace', { exact: true }).selectOption('');
-    await button(p, 'Open workspace backup').click();
+    await button(p, 'Restore from backup').click();
     await p.getByLabel('Backup password', { exact: false }).fill('temporary test passphrase');
     await p.getByLabel('Open encrypted backup').setInputFiles(path);
     await expect(p.getByRole('dialog')).toContainText('Former colleague');
@@ -240,8 +238,8 @@ test('Slack history remains local and can be reopened from an encrypted export',
 });
 
 test('workspace DM attachment reaches the intended recipient encrypted', async ({ browser }) => {
-  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.fileOwner, { testFiles: true });
-  const peer = await bootstrapUser(browser, TEST_ACCOUNTS.fileRecipient, { testFiles: true });
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.fileOwner, { surface: 'workspace', testFiles: true });
+  const peer = await bootstrapUser(browser, TEST_ACCOUNTS.fileRecipient, { surface: 'workspace', testFiles: true });
   const p = owner.page,
     q = peer.page;
   try {
@@ -251,8 +249,7 @@ test('workspace DM attachment reaches the intended recipient encrypted', async (
     await button(p, 'Send invitations').click();
     await expect(p.getByRole('dialog')).toBeHidden({ timeout: 40000 });
     const root = p.url().split('/').pop()!;
-    await openRequests(q);
-    await acceptFirstRequest(q, { publicKey: root });
+    await joinWorkspace(q, root);
     await p.locator('.person-row').filter({ hasNotText: '(you)' }).click();
     await expect(p.getByTestId('chat-thread')).toHaveAttribute(
       'data-chat-public-key',
@@ -285,7 +282,7 @@ test('workspace DM attachment reaches the intended recipient encrypted', async (
 test('reopens downloaded workspace history without a relay and resyncs on reconnect', async ({
   browser,
 }) => {
-  const user = await bootstrapUser(browser, TEST_ACCOUNTS.offlineReader);
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.offlineReader, { surface: 'workspace' });
   const p = user.page;
   try {
     await createWorkspaceRoom(p, 'workspace', 'Local Library');
@@ -342,7 +339,7 @@ test('reopens downloaded workspace history without a relay and resyncs on reconn
 });
 
 test('channel topic, shared bookmarks and archived history survive reload', async ({ browser }) => {
-  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.channelLibrarian);
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.channelLibrarian, { surface: 'workspace' });
   const p = owner.page;
   try {
     await createWorkspaceRoom(p, 'workspace', 'Library team');
@@ -407,7 +404,7 @@ test('channel topic, shared bookmarks and archived history survive reload', asyn
 test('channel notes, task checklist and personal reminder persist across reloads', async ({
   browser,
 }) => {
-  const user = await bootstrapUser(browser, TEST_ACCOUNTS.planningTeam);
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.planningTeam, { surface: 'workspace' });
   const p = user.page;
   try {
     await createWorkspaceRoom(p, 'workspace', 'Planning team');
@@ -453,7 +450,7 @@ test('channel notes, task checklist and personal reminder persist across reloads
 test('scheduled channel messages reopen, cancel and deliver once on this device', async ({
   browser,
 }) => {
-  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.scheduleTeam);
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.scheduleTeam, { surface: 'workspace' });
   const p = owner.page;
   try {
     await createWorkspaceRoom(p, 'workspace', 'Release team');

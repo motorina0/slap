@@ -84,10 +84,8 @@
   import { canPost, expandMentions, visibleAuthor } from '#src/stores/nostr/workspace.ts';
   import { fileInfo } from '#src/services/workspaceHistory.ts';
   import { chatDataService } from '#src/services/chatDataService.ts';
-  import { STARTER_BOT } from '#src/constants/starterBot.ts';
   import { chatLinkTarget } from '#src/utils/chatLink.ts';
   import { shareOrigin } from '#src/utils/shareOrigin.ts';
-  import { openExternalHttpUrl } from '#src/utils/externalLinks.ts';
   import {
     handleAndroidCallAction,
     type AndroidCallAction,
@@ -311,6 +309,9 @@
     watchKey = '';
   }
   $: workspace = $directories[$activeSpace];
+  $: if (workspace && $workspaceEnabled && ['/', '/chats'].includes($page.url.pathname) && !$page.url.hash &&
+    $state.chatIds.has(workspace.id) && $state.selected?.id !== workspace.id)
+    chats.selectChat(workspace.id);
   $: workspaceRoom =
     $workspaceEnabled &&
     $state.selected &&
@@ -765,6 +766,8 @@
     }
   }
   $: routedChatId = chatLinkTarget($page.url.pathname)?.pubkey;
+  $: workspaceWelcome = section === 'chats' && !routedChatId && !publicLink && !showRequests &&
+    (!account || ($workspaceEnabled && !workspace));
   $: if (chatRoutingReady) void openRoutedChat($page.url.pathname);
   $: if (routedChatId && $state.chatIds.has(routedChatId) && $state.selected?.id !== routedChatId)
     chats.selectChat(routedChatId);
@@ -810,7 +813,7 @@
     section === 'contacts'
       ? Boolean(contactSelectedKey)
       : section === 'chats' && (/^\/chats?\/[^/]+/.test($page.url.pathname) || !!publicLink);
-  $: if ($state.selected?.id && $state.selected.id !== currentId) {
+  $: if (!workspaceWelcome && $state.selected?.id && $state.selected.id !== currentId) {
     sendRevision++;
     currentId = $state.selected.id;
     draft = chats.getComposerDraft(currentId);
@@ -822,7 +825,7 @@
   $: workspaceCoversChat = teamView && !!$workspacePanel &&
     ($workspacePanel !== 'Thread' || viewportWidth < 1100);
   $: visibleChatId =
-    section === 'chats' && !publicLink && !showRequests && !workspaceCoversChat && (!mobileViewport || mobileThread)
+    section === 'chats' && !workspaceWelcome && !publicLink && !showRequests && !workspaceCoversChat && (!mobileViewport || mobileThread)
       ? ($state.selected?.id ?? null)
       : null;
   $: nostr.setAppLifecycleRouteChatId(visibleChatId);
@@ -1613,6 +1616,24 @@
   onpointerup={() => (resizing = false)}
   onblur={() => (resizing = false)}
 />
+{#snippet workspaceControls(welcome: boolean)}
+  <WorkspaceSidebar
+    bind:this={workspaceSidebar}
+    {welcome}
+    onwelcome={() => nav('chats')}
+    onscheduled={() => scheduler?.openList()}
+    requests={$state.requests}
+    {dmOnly}
+    chats={$state.inbox}
+    selected={$state.selected?.id ?? ''}
+    {query}
+    onopen={open}
+    onperson={openAuthor}
+    onpreferences={() => nav('settings')}
+    onpeople={() => nav('contacts')}
+    onnotify={(chat) => chatAction(chat, 'notifications')}
+  />
+{/snippet}
 {#snippet workspaceDestinations(compact: boolean)}
   {#each workspaceLinks as link}
     {#if !compact || link.name !== 'Files'}
@@ -1642,7 +1663,10 @@
 {#if section === 'settings'}
   {#await import('./settings/SettingsShell.svelte') then component}<component.default
       bind:width={sidebarWidth}
+      beforeWorkspace={$workspaceEnabled && !workspace}
     />{/await}
+{:else if workspaceWelcome}
+  {#if account}{#key account}{@render workspaceControls(true)}{/key}{/if}
 {:else}
   <div
     class="app-shell"
@@ -1765,6 +1789,7 @@
             onclick={() => {
               menu = false;
               selectSpace($activeSpace);
+              void nav('chats');
             }}>Workspaces</button
           >
           <button
@@ -1829,20 +1854,7 @@
         ontouchcancel={() => (pullStart = null)}
       >
         {#if section === 'chats' && $workspaceEnabled}
-          <WorkspaceSidebar
-            bind:this={workspaceSidebar}
-            onscheduled={() => scheduler?.openList()}
-            requests={$state.requests}
-            {dmOnly}
-            chats={$state.inbox}
-            selected={$state.selected?.id ?? ''}
-            {query}
-            onopen={open}
-            onperson={openAuthor}
-            onpreferences={() => nav('settings')}
-            onpeople={() => nav('contacts')}
-            onnotify={(chat) => chatAction(chat, 'notifications')}
-          />
+          {@render workspaceControls(false)}
         {/if}
         {#if section === 'chats' && $state.requests.length}<button
             class="requests-row"
@@ -2001,16 +2013,6 @@
             goto('/chats');
           }}
         />
-      {:else if $workspaceEnabled && !$activeSpace && !routedChatId && section === 'chats' && (!$state.selected || $state.selected.publicKey === STARTER_BOT.publicKey)}
-        <section class="workspace-start">
-          <div>
-            <img src="/pwa/icon-192.png" width="64" height="64" alt="Slap" />
-            <h1>Bring your team together</h1>
-            <p>Create a private workspace for your team’s channels, files and conversations.</p>
-            <button class="start-primary" onclick={() => workspaceSidebar.newWorkspace()}>Create a workspace</button>
-            <button onclick={() => workspaceSidebar.joinWorkspace()}>Join with an invitation</button>
-          </div>
-        </section>
       {:else if $state.selected && section === 'chats'}
         <ThreadHeader
           name={workspaceRoom
@@ -2162,23 +2164,6 @@
                   >DMs to yourself are end-to-end encrypted with no metadata exposed, just like DMs
                   to others.</small
                 >
-              </blockquote>
-            {:else if $state.selected.type === 'user' && $state.selected.publicKey === STARTER_BOT.publicKey && !$state.thread.pagination?.hasOlder && !loadingOlder}
-              <blockquote class="self-chat-quote" data-testid="dad-bot-intro">
-                <i>{$translate('chat.dadBotIntro')}</i>
-                <br /><br /><small>
-                  {$translate('chat.dadBotExamples')}
-                  <a
-                    class="bot-examples-link"
-                    href="https://github.com/lnbits/anagram/bot-example"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onclick={(event) => {
-                      event.preventDefault();
-                      void act(() => openExternalHttpUrl(event.currentTarget.href));
-                    }}>https://github.com/lnbits/anagram/bot-example</a
-                  >
-                </small>
               </blockquote>
             {/if}
             {#if workspaceRoom && workspace && !$state.thread.pagination?.hasOlder}

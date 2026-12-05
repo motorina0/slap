@@ -63,7 +63,6 @@ interface State {
   more: boolean;
 }
 interface Dependencies {
-  starterRoom?: NostrEvent;
   client: NostrClient;
   account: () => string | null;
   signer: () => Promise<NostrSigner>;
@@ -222,10 +221,6 @@ export function createPublicGroupRuntime(deps: Dependencies) {
     stop();
     account = next;
     data = new PublicGroupData(next);
-    if (deps.starterRoom) {
-      await data.seed(parsePublicRoom(deps.starterRoom));
-      assertSession(next);
-    }
     await reloadRooms();
   }
   async function reloadRooms() {

@@ -885,8 +885,6 @@
   "message.uploading": "جاري الرفع…",
   "message.upload": "رفع",
   "contacts.addContactAction": "إضافة جهة اتصال",
-  "chat.dadBotIntro": "قول أي حاجة لبوت Dad Bot وهو هيرد عليك بنكتة.",
-  "chat.dadBotExamples": "إنشاء بوتات مفيدة لـ Nostr وSlap سهل وبيفتح إمكانيات هائلة. شوف شوية أمثلة هنا:",
   "chat.historyKeys": "جارٍ استعادة مفاتيح المجموعة…",
   "chat.historyMessages": "جارٍ تحميل الرسائل…",
   "chat.historyRetry": "تعذّر تحميل بعض السجل. مرّر لأعلى أو اختر المزيد للمحاولة مجددًا.",

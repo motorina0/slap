@@ -1,4 +1,3 @@
-import { STARTER_BOT } from '#src/constants/starterBot.ts';
 import { getPublicProfile, rememberPublicProfile } from '#src/lib/state/publicProfiles.ts';
 import { createStore } from '#src/lib/state/store.svelte.ts';
 import { chatDataService } from '#src/services/chatDataService.ts';
@@ -908,19 +907,14 @@ export const useChatStore = createStore('chatStore', () => {
     selectedChatId = resolveDefaultSelectedChatId(chats);
   }
 
-  async function ensureStarterChats(account: string | null): Promise<void> {
+  async function ensureSelfChat(account: string | null): Promise<void> {
     if (!account || !/^[a-f0-9]{64}$/.test(account) || getLoggedInPublicKey() !== account)
       return;
     const key = `anagram-starter-self-chat:${account}`;
     if (window.localStorage.getItem(key)) return;
-    // Retain the existing setup marker: upgrades must not add new defaults to
-    // established accounts, and deleting or blocking a starter chat must stick.
-    for (const starter of [{ name: 'My Self', publicKey: account }, STARTER_BOT]) {
-      if (getLoggedInPublicKey() !== account) return;
-      if (!chats.some((chat) => chat.publicKey === starter.publicKey)) {
-        const chat = await addContact(starter.name, starter.publicKey);
-        if (!chat || getLoggedInPublicKey() !== account) return;
-      }
+    if (!chats.some((chat) => chat.publicKey === account)) {
+      const chat = await addContact('My Self', account);
+      if (!chat || getLoggedInPublicKey() !== account) return;
     }
     window.localStorage.setItem(key, '1');
   }
@@ -931,7 +925,7 @@ export const useChatStore = createStore('chatStore', () => {
         try {
           const account = getLoggedInPublicKey();
           await loadChatsIntoState();
-          await ensureStarterChats(account);
+          await ensureSelfChat(account);
         } catch (error) {
           console.error('Failed to initialize chats', error);
           chats = [];

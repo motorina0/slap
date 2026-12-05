@@ -528,15 +528,6 @@ body.body--dark .app-shell.slap {
   width: max-content;
   font-size: 13px;
 }
-.start-card {
-  padding: 18px 8px 6px;
-}
-.ws.rail.landing > button:first-of-type {
-  background: #5c2765;
-  color: white;
-  text-align: center;
-  font-weight: bold;
-}
 @media (max-width: 767px) {
   .app-shell.slap {
     padding: 0;

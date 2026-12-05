@@ -60,7 +60,7 @@ it('adds indexes without changing v3 rows and seeks over large outgoing historie
   old.close();
   await chatDataService.init();
   const db = await chatDataService.getDatabase();
-  expect(db.version).toBe(5);
+  expect(db.version).toBe(6);
   const restored = await new Promise((resolve) => {
     const request = db.transaction('messages').objectStore('messages').getAll();
     request.onsuccess = () => resolve(request.result);

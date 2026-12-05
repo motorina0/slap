@@ -1,7 +1,10 @@
 <script lang="ts">
+  import WorkspaceWelcome from './WorkspaceWelcome.svelte';
   import Icon from '../Icon.svelte';
   import type { ChannelNotificationMode } from '#src/utils/workspaceNotifications.ts';
   import Avatar from '../Avatar.svelte';
+  export let welcome = false;
+  export let onwelcome: () => Promise<void>;
   export let dmOnly = false;
   export function invite() {
     show('Members', space);
@@ -9,10 +12,10 @@
   export function newChannel() {
     show('New channel');
   }
-  export function newWorkspace() {
+  function newWorkspace() {
     show('New workspace');
   }
-  export function joinWorkspace() {
+  function joinWorkspace() {
     show('Join a workspace');
   }
   export function switcher() {
@@ -105,6 +108,34 @@
   $: spaces = Object.values($rooms).filter((r) => r.access === 'workspace');
   $: space = $rooms[$activeSpace];
   $: chatById = new Map(chats.map((c) => [c.publicKey, c]));
+  $: invitations = requests.filter((c) => c.type === 'group' && c.meta.request_type === GROUP_INVITE_REQUEST_TYPE);
+  let acceptedId = '';
+  let joinStatus = '';
+  $: if (welcome && !busy && !dialog && acceptedId && $rooms[acceptedId]?.access === 'workspace' && chatById.has(acceptedId)) {
+    const id = acceptedId;
+    acceptedId = '';
+    void run(() => choose(id));
+  }
+  async function acceptInvitation(chat: Chat) {
+    if (busy) return;
+    busy = true;
+    error = '';
+    try {
+      const store = useChatStore();
+      await store.acceptChat(chat.id);
+      await store.reload();
+      if (accountKey() !== me) return;
+      if (store.requestChats.some((c) => c.id === chat.id)) throw new Error('The invitation is still pending. Try again.');
+      joinStatus = 'Invitation accepted. Available workspaces appear here as they sync.';
+      acceptedId = chat.id;
+      dialog = '';
+    } catch (e) {
+      error = String(e);
+      dialog = 'Join a workspace';
+    } finally {
+      busy = false;
+    }
+  }
   $: channelInvitations = requests.filter(
     (c) =>
       c.type === 'group' &&
@@ -220,12 +251,13 @@
   }
   async function choose(id: string) {
     selectSpace(id);
-    const chat = chatById.get(id);
+    if (!id) return onwelcome();
+    const chat = useChatStore().inboxChats.find((c) => c.id === id);
     if (chat) await onopen(chat);
   }
   async function created(room: Directory) {
     if (room.access === 'workspace') selectSpace(room.id);
-    const chat = chatById.get(room.id);
+    const chat = useChatStore().inboxChats.find((c) => c.id === room.id);
     if (chat) await onopen(chat);
   }
   function alertRules(ids: string[]) {
@@ -327,8 +359,6 @@
         >{/each}
     </select>{/if}
   <button onclick={() => show('New workspace')}>＋ New workspace</button>
-  {#if !space}<button onclick={() => show('Open backup')}>Open workspace backup</button>{/if}
-  {#if !space}<button onclick={() => show('Join a workspace')}>Join a workspace</button>{/if}
   <button
     onclick={() => {
       dialog = '';
@@ -336,18 +366,15 @@
     }}>All chats</button
   >
 {/snippet}
-<div class="ws rail" class:landing={!space}>
-  {#if !space}
-    <div class="start-card">
-      <img src="/pwa/icon-192.png" width="42" height="42" alt="" />
-      <h2>Welcome to Slap</h2>
-      <p>
-        Create a workspace for your team. If someone invited you, accept their invitations below and
-        choose the workspace here.
-      </p>
-    </div>
-    {@render switchList()}
-  {/if}
+{#if welcome}
+  <WorkspaceWelcome
+    {spaces} {invitations} {busy} status={joinStatus || $workspaceNotice}
+    oncreate={newWorkspace} onjoin={joinWorkspace} onrestore={() => show('Open backup')}
+    onsettings={onpreferences} onchoose={(id) => run(() => choose(id))}
+    onaccept={acceptInvitation}
+  />
+{:else}
+<div class="ws rail">
   {#if $workspaceNotice}<p role="status">{$workspaceNotice}</p>
     <button
       onclick={() =>
@@ -482,6 +509,7 @@
     </details>
   {/if}
 </div>
+{/if}
 {#if dialog}
   <ModalFrame title={dialog} {busy} onclose={() => (dialog = '')}>
     <div class="ws form">
@@ -501,10 +529,13 @@
           >Join selected channels</button
         >
       {:else if dialog === 'Join a workspace'}
-        <p>
-          Send your address to a teammate. When they invite you, open Invitations and requests and
-          accept the workspace.
-        </p>
+        {#if invitations.length}
+          <h3>Group invitations</h3>
+          {#each invitations as chat (chat.id)}
+            <button data-invitation-id={chat.id} disabled={busy} onclick={() => acceptInvitation(chat)}>Join {chat.name}</button>
+          {/each}
+        {/if}
+        <p>Share your invitation address with a teammate. When they invite you, the invitation will appear here.</p>
         <label
           >Your invitation address<input
             readonly
