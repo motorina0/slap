@@ -1,3 +1,4 @@
+import { channelNotificationMode } from '#src/utils/workspaceNotifications.ts';
 import { BOT_CONTROL_KIND, keyboardFromTags, commandFromTags } from './botKeyboardProtocol.ts';
 import { disposeCryptoWorker } from '#src/lib/nostr/cryptoWorker.ts';
 import { notifyLiveThreadMessage } from '#src/lib/state/threadActivity.ts';
@@ -1750,9 +1751,14 @@ export function createPrivateMessagesIngestRuntime({
         });
       }
 
+      const alertMode = chat.type === 'group'
+        ? channelNotificationMode(loggedInPubkeyHex, chat.public_key)
+        : 'all';
       if (
         !isSelfSentMessage &&
         !isBlockedChat &&
+        alertMode !== 'muted' &&
+        (alertMode !== 'mentions' || messageMeta.mentions_me === true) &&
         (chat.type !== 'group' || chat.meta?.notifications_enabled !== false) &&
         isAfterSeenBoundary &&
         (await shouldNotifyForAcceptedChatOnly(chat.public_key, chat.meta ?? {}))

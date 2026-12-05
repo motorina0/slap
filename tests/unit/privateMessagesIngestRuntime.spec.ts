@@ -1,3 +1,4 @@
+import { installChannelNotifications, type ChannelNotificationMode } from '#src/utils/workspaceNotifications.ts';
 import { type ClientEvent, NostrKind, nip19 } from '#src/lib/nostr/client.ts';
 import { onLiveThreadMessage } from '#src/lib/state/threadActivity.ts';
 import { createPrivateMessagesIngestRuntime } from '#src/stores/nostr/privateMessagesIngestRuntime.ts';
@@ -216,6 +217,7 @@ function createDeps() {
 describe('privateMessagesIngestRuntime', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    installChannelNotifications('b'.repeat(64), {});
     serviceMocks.chatDataService.init.mockResolvedValue(undefined);
     serviceMocks.chatDataService.getChatByPublicKey.mockResolvedValue(null);
     serviceMocks.chatDataService.getMessageById.mockResolvedValue(null);
@@ -1016,13 +1018,21 @@ describe('privateMessagesIngestRuntime', () => {
     );
   });
 
-  it.each([undefined, false, true])('preserves group unread counts and legacy notifications unless explicitly disabled (%s)', async (enabled) => {
+  it.each<[boolean | undefined, ChannelNotificationMode, boolean, boolean]>([
+    [undefined, 'all', false, true],
+    [false, 'all', true, false],
+    [true, 'all', false, true],
+    [true, 'mentions', false, false],
+    [true, 'mentions', true, true],
+    [true, 'muted', true, false],
+  ])('delivers group history and unread counts with device alerts %s, mode %s, mention %s, notify %s', async (enabled, mode, mentioned, notify) => {
     const deps = createDeps();
     const runtime = createPrivateMessagesIngestRuntime(deps);
     const groupPublicKey = 'c'.repeat(64);
     const epochPublicKey = 'd'.repeat(64);
     const senderPublicKey = 'a'.repeat(64);
-    const mentionedMemberPublicKey = 'e'.repeat(64);
+    if (mode !== 'all') installChannelNotifications('b'.repeat(64), { [groupPublicKey]: mode });
+    const mentionedMemberPublicKey = (mentioned ? 'b' : 'e').repeat(64);
     const mentionedMemberNprofile = nip19.nprofileEncode({
       pubkey: mentionedMemberPublicKey,
       relays: ['wss://group.example'],
@@ -1112,7 +1122,7 @@ describe('privateMessagesIngestRuntime', () => {
         }),
       }),
     );
-    if (enabled === false) {
+    if (!notify) {
       expect(deps.showIncomingMessageBrowserNotification).not.toHaveBeenCalled();
       return;
     }

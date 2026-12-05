@@ -803,7 +803,8 @@ public final class RelayNotificationService extends Service {
                 JSONArray sealTags = seal.optJSONArray("tags");
                 if (sealTags == null || sealTags.length() != 0 ||
                     !isAuthorizedGroupMessage(rumor, groupConversation, recipientPrivateKey)) return null;
-                return isNotificationConversationEligible(groupConversation)
+                return isNotificationConversationEligible(groupConversation) &&
+                    (!groupConversation.mentionsOnly || NotificationMention.contains(rumor.optString("content", ""), ownerPubkey))
                     ? notificationTargetForEligibleConversation(groupConversation, messageCreatedAt)
                     : null;
             }
@@ -903,7 +904,7 @@ public final class RelayNotificationService extends Service {
         return (
             conversation != null &&
             conversation.policyEligible &&
-            conversation.notificationsEnabled
+            conversation.notificationsEnabled && !conversation.messagesPaused
         );
     }
 

@@ -1,3 +1,4 @@
+import { channelNotificationMode } from '#src/utils/workspaceNotifications.ts';
 import { isQuiet } from '#src/utils/workspaceQuiet.ts';
 import {
   syncClosedAndroidCalls,
@@ -67,6 +68,8 @@ interface AndroidNotificationConversation {
   avatarText: string;
   policyEligible: boolean;
   notificationsEnabled: boolean;
+  messagesPaused?: boolean;
+  mentionsOnly?: boolean;
   blockedAuthors?: string[];
   publicSince?: number;
 }
@@ -613,9 +616,13 @@ async function buildAndroidNotificationConfiguration(): Promise<AndroidNotificat
     }
   } finally { await publicData.close(); }
 
+  const quiet = isQuiet();
   return {
     ...watchPlan,
-    conversations: isQuiet() ? conversations.map(item => ({...item, notificationsEnabled:false})) : conversations,
+    conversations: conversations.map(item => {
+      const mode = item.recipientPubkey ? channelNotificationMode(watchPlan.ownerPubkey, item.chatPubkey) : 'all';
+      return { ...item, messagesPaused: quiet || mode === 'muted', mentionsOnly: mode === 'mentions' };
+    }),
     recipientKeys,
     showConversationDetails,
   };

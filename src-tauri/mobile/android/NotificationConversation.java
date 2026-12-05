@@ -26,6 +26,8 @@ final class NotificationConversation {
     final String avatarText;
     final boolean policyEligible;
     final boolean notificationsEnabled;
+    boolean messagesPaused;
+    boolean mentionsOnly;
     final Set<String> blockedAuthors = new HashSet<>();
     long publicSince = 0L;
     boolean isPublicGroup() { return chatPubkey.startsWith("34550:"); }
@@ -62,6 +64,8 @@ final class NotificationConversation {
         result.put("avatarText", avatarText);
         result.put("policyEligible", policyEligible);
         result.put("notificationsEnabled", notificationsEnabled);
+        result.put("messagesPaused", messagesPaused);
+        result.put("mentionsOnly", mentionsOnly);
         result.put("blockedAuthors", new JSONArray(blockedAuthors));
         result.put("publicSince", publicSince);
         return result;
@@ -85,6 +89,8 @@ final class NotificationConversation {
             value.optBoolean("policyEligible", false),
             value.optBoolean("notificationsEnabled", false)
         );
+        conversation.messagesPaused = value.optBoolean("messagesPaused", false);
+        conversation.mentionsOnly = value.optBoolean("mentionsOnly", false);
         JSONArray routes = value.optJSONArray("replyRelays");
         if (routes != null) for (int i = 0; i < Math.min(routes.length(), 8); i++) {
             String route = routes.optString(i, "");
