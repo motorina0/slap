@@ -3,12 +3,12 @@ import type { NostrEvent } from '#src/lib/nostr/client.ts';
 
 // Cache only signed ciphertext. Readers run the same signature, recipient,
 // current epoch and directory checks as live relay deliveries.
-async function openCache(account: string) {
-  const name = 'slap-workspaces-' + account;
+async function openCache(account: string, store = 'events') {
+  const name = (store === 'events' ? 'slap-workspaces-' : 'slap-files-') + account;
   rememberAccountDatabase(name);
   return new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(name, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('events');
+    req.onupgradeneeded = () => req.result.createObjectStore(store);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -51,6 +51,43 @@ export async function cacheWorkspaceEvent(account: string, key: string, event: N
       };
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// Store only authenticated attachment ciphertext, indexed by its content hash.
+export async function savedFile(account: string, hash: string): Promise<Blob | undefined> {
+  const db = await openCache(account, 'files');
+  try {
+    return await new Promise<Blob | undefined>((resolve, reject) => {
+      const read = db.transaction('files').objectStore('files').get(hash);
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(read.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+export async function saveFiles(
+  account: string,
+  files: Map<string, Blob | undefined>,
+  check: () => void,
+) {
+  check();
+  const db = await openCache(account, 'files');
+  try {
+    check();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('files', 'readwrite'),
+        store = tx.objectStore('files');
+      for (const [hash, ciphertext] of files) {
+        if (ciphertext) store.put(ciphertext, hash);
+        else store.delete(hash);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
     });
   } finally {
     db.close();

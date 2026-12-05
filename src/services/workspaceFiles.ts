@@ -1,3 +1,4 @@
+import { savedFile, saveFiles } from './workspaceCache.ts';
 import {
   BLOSSOM_MEDIA_MAX_BYTES,
   sha256HexFromBlob,
@@ -71,13 +72,14 @@ export async function shareFile(
   };
 }
 
-export async function readFile(file: SharedFile, signal?: AbortSignal) {
+function fileDetails(file: SharedFile) {
   const url = new URL(file.url);
   if (
     url.protocol !== 'https:' ||
     url.username ||
     url.password ||
     !Number.isSafeInteger(file.bytes) ||
+    !/^[0-9a-f]{64}$/.test(file.hash) ||
     file.bytes <= 0 ||
     file.bytes > BLOSSOM_MEDIA_MAX_BYTES
   )
@@ -85,6 +87,10 @@ export async function readFile(file: SharedFile, signal?: AbortSignal) {
   const raw = Uint8Array.from(atob(file.key), (c) => c.charCodeAt(0));
   const iv = Uint8Array.from(atob(file.iv), (c) => c.charCodeAt(0));
   if (raw.length !== 32 || iv.length !== 12) throw new Error('Invalid file key.');
+  return { url, raw, iv };
+}
+
+async function fetchCipher(file: SharedFile, url: URL, signal?: AbortSignal) {
   const response = await fetch(url, {
     credentials: 'omit',
     redirect: 'error',
@@ -106,9 +112,43 @@ export async function readFile(file: SharedFile, signal?: AbortSignal) {
   } finally {
     await reader.cancel().catch(() => {});
   }
-  if (offset !== data.length || (await sha256HexFromBlob(new Blob([data]))) !== file.hash)
+  if (offset !== data.length) throw new Error('File verification failed.');
+  return new Blob([data]);
+}
+export async function decryptFile(file: SharedFile, cipher: Blob) {
+  const { raw, iv } = fileDetails(file);
+  if (cipher.size !== file.bytes + 16 || (await sha256HexFromBlob(cipher)) !== file.hash)
     throw new Error('File verification failed.');
   const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    await cipher.arrayBuffer(),
+  );
   return new Blob([plain], { type: 'application/octet-stream' });
+}
+
+export async function readFile(
+  file: SharedFile,
+  signal?: AbortSignal,
+  account?: string,
+  keep?: () => void,
+) {
+  const { url } = fileDetails(file);
+  if (account) {
+    const cached = await savedFile(account, file.hash).catch(() => undefined);
+    signal?.throwIfAborted();
+    if (cached) {
+      try {
+        return await decryptFile(file, cached);
+      } catch {
+        /* Re-fetch a damaged offline copy and verify the replacement. */
+      }
+    }
+  }
+  const cipher = await fetchCipher(file, url, signal);
+  const bytes = await decryptFile(file, cipher);
+  signal?.throwIfAborted();
+  if (account && keep) await saveFiles(account, new Map([[file.hash, cipher]]), keep);
+  return bytes;
 }

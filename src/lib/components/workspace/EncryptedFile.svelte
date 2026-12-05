@@ -3,6 +3,38 @@
   import { mediaTypeForName, readFile, type SharedFile } from '#src/services/workspaceFiles.ts';
   import { download } from '#src/services/workspaceHistory.ts';
   import Icon from '../Icon.svelte';
+  import { savedFile, saveFiles } from '#src/services/workspaceCache.ts';
+  import { accountKey } from '#src/lib/state/workspaces.ts';
+  const account = accountKey();
+  let offline: boolean | undefined;
+  function check() {
+    controller.signal.throwIfAborted();
+    if (!account || account !== accountKey()) throw new Error('Account changed.');
+  }
+  async function offlineStatus() {
+    error = '';
+    try {
+      offline = !!(await savedFile(account, file.hash));
+    } catch (e) {
+      error = String(e);
+    }
+  }
+  async function toggleOffline() {
+    if (pending) return;
+    pending = true;
+    error = '';
+    try {
+      check();
+      if (offline) await saveFiles(account, new Map([[file.hash, undefined]]), check);
+      else await readFile(file, controller.signal, account, check);
+      check();
+      offline = !offline;
+    } catch (e) {
+      if (!controller.signal.aborted) error = String(e);
+    } finally {
+      pending = false;
+    }
+  }
   export let file: SharedFile;
   let url = '',
     error = '',
@@ -26,8 +58,8 @@
     pending = true;
     error = '';
     try {
-      const bytes = await readFile(file, controller.signal);
-      if (controller.signal.aborted) return;
+      const bytes = await readFile(file, controller.signal, account);
+      check();
       if (preview && type) url = URL.createObjectURL(bytes.slice(0, bytes.size, type));
       else download(bytes, file.name);
     } catch (e) {
@@ -55,6 +87,16 @@
       onclick={() => open(false)}><Icon name="download" /></button
     >
   </div>
+  <details
+    ontoggle={(e) => {
+      if (e.currentTarget.open) void offlineStatus();
+    }}
+  >
+    <summary>Offline access</summary>
+    {#if offline !== undefined}<button disabled={pending} onclick={toggleOffline}>
+        {offline ? 'Remove offline copy' : 'Keep file offline'}
+      </button>{/if}
+  </details>
   {#if url && type.startsWith('image/')}<img src={url} alt={file.name} />
   {:else if url && type.startsWith('audio/')}<audio controls src={url}></audio>
   {:else if url && type.startsWith('video/')}
@@ -88,6 +130,14 @@
     padding: 5px;
     border: 0;
     cursor: pointer;
+  }
+  details {
+    margin-top: 4px;
+    font-size: 0.82rem;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--nc-text-secondary);
   }
   .file-line :global(svg) {
     width: 18px;

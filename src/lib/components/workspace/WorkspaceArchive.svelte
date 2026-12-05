@@ -3,6 +3,8 @@
   import { readFile } from '#src/services/workspaceFiles.ts';
   import {
     fileInfo,
+    exportSavedFiles,
+    restoreSavedFiles,
     archive,
     download,
     openBackup,
@@ -40,7 +42,8 @@
     query = '',
     notice = '',
     busy = false,
-    includeKeys = false;
+    includeKeys = false,
+    includeFiles = false;
   let results: ArchiveRow[] = [],
     recovery: ReturnType<typeof makeGroupRecoveryBackup>[] = [];
   async function run(fn: () => Promise<void>) {
@@ -64,6 +67,7 @@
   async function save() {
     const check = guard(),
       withRecovery = includeKeys,
+      withFiles = includeFiles,
       passphrase = password;
     const rows = await archive(me, space, undefined, '', Infinity),
       keys = [];
@@ -93,12 +97,16 @@
       }
     }
     check();
+    const unique = [...new Map(rows.map((r) => [r.id, r])).values()];
+    const files = withFiles ? await exportSavedFiles(me, unique, check) : undefined;
+    check();
     const backup = await sealBackup(
       {
         version: 1,
         space,
         channels,
-        rows: [...new Map(rows.map((r) => [r.id, r])).values()],
+        rows: unique,
+        files,
         keys,
       },
       passphrase,
@@ -106,7 +114,11 @@
     check();
     download(backup, 'workspace.anagram');
     password = '';
-    notice = 'Encrypted archive created.';
+    notice = files
+      ? 'Encrypted archive created with ' +
+        files.length +
+        (files.length === 1 ? ' offline file.' : ' offline files.')
+      : 'Encrypted archive created.';
   }
   async function restore(file: File) {
     const check = guard();
@@ -124,11 +136,16 @@
       )
     )
       throw new Error('Choose a backup of this workspace.');
-    recovery = data.keys.map((key: unknown) => parseGroupRecoveryBackup(JSON.stringify(key)));
-    restoredSpace = data.space;
+    const restoredKeys = data.keys.map((key: unknown) =>
+      parseGroupRecoveryBackup(JSON.stringify(key)),
+    );
+    await restoreSavedFiles(me, data.rows, data.files, check);
+    check();
     await archive(me, data.space, data.rows);
     check();
     password = '';
+    restoredSpace = data.space;
+    recovery = restoredKeys;
     notice = 'Messages restored to the local archive.';
     await search();
   }
@@ -150,7 +167,7 @@
 {#if space}<h3>Encrypted export</h3>
   <p>
     Includes downloaded channel messages and file references. Restore opens them in the local
-    archive. Keep a separate copy of uploaded files.
+    archive. To include attachment bytes, keep those files offline first.
   </p>{:else}<p>
     Open a backup to browse its history and extract any included group recovery keys. Use Restore
     group to recover each group.
@@ -163,6 +180,8 @@
   /></label
 >
 {#if space}<label
+    ><input type="checkbox" bind:checked={includeFiles} />Include files kept offline (up to 64 MiB)</label
+  ><label
     ><input type="checkbox" bind:checked={includeKeys} /> Include recovery keys for groups I own</label
   >
   <button disabled={busy} onclick={() => run(save)}>Download encrypted backup</button>{/if}
@@ -218,7 +237,10 @@
           onclick={() =>
             run(async () => {
               const file = fileInfo(row.text)!;
-              download(await readFile(file), file.name);
+              const check = guard();
+              const bytes = await readFile(file, undefined, me);
+              check();
+              download(bytes, file.name);
             })}>Download attachment</button
         >{/if}
     </article>{/each}

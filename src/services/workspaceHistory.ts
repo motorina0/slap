@@ -1,4 +1,6 @@
-import { mediaTypeForName } from './workspaceFiles.ts';
+import { savedFile, saveFiles } from './workspaceCache.ts';
+import { BLOSSOM_MEDIA_MAX_BYTES } from './blossomUploadService.ts';
+import { mediaTypeForName, decryptFile } from './workspaceFiles.ts';
 import { chatDataService, type MessageRow } from './chatDataService.ts';
 import { visibleAuthor, type Directory, type Personal } from '#src/stores/nostr/workspace.ts';
 import type { Message, MessageMetadata } from '#src/types/chat.ts';
@@ -290,6 +292,74 @@ export async function archive(
   } finally {
     db.close();
   }
+}
+const MAX_BACKUP_FILE_BYTES = 64 * 1024 * 1024;
+type BackupFile = { hash: string; data: string };
+function referencedFiles(rows: ArchiveRow[]) {
+  const files = new Map<string, NonNullable<ReturnType<typeof fileInfo>>>();
+  for (const row of rows) {
+    const file = fileInfo(row.text);
+    if (file) files.set(file.hash, file);
+  }
+  return files;
+}
+function encodeBlob(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+export async function exportSavedFiles(account: string, rows: ArchiveRow[], check: () => void) {
+  const result: BackupFile[] = [];
+  let total = 0;
+  for (const file of referencedFiles(rows).values()) {
+    check();
+    const cipher = await savedFile(account, file.hash);
+    if (!cipher) continue;
+    total += cipher.size;
+    if (total > MAX_BACKUP_FILE_BYTES)
+      throw new Error(
+        'Offline files exceed 64 MiB. Export history separately or keep fewer files offline.',
+      );
+    await decryptFile(file, cipher);
+    result.push({ hash: file.hash, data: await encodeBlob(cipher) });
+  }
+  check();
+  return result;
+}
+export async function restoreSavedFiles(
+  account: string,
+  rows: ArchiveRow[],
+  entries: unknown,
+  check: () => void,
+) {
+  if (entries === undefined) return;
+  if (!Array.isArray(entries)) throw new Error('Invalid offline file list.');
+  const references = referencedFiles(rows),
+    files = new Map<string, Blob>();
+  let total = 0;
+  for (const entry of entries) {
+    check();
+    const file = references.get(entry?.hash);
+    if (
+      !file ||
+      files.has(file.hash) ||
+      file.bytes <= 0 ||
+      file.bytes > BLOSSOM_MEDIA_MAX_BYTES ||
+      typeof entry.data !== 'string' ||
+      entry.data.length !== 4 * Math.ceil((file.bytes + 16) / 3)
+    )
+      throw new Error('Invalid offline attachment in backup.');
+    total += file.bytes + 16;
+    if (total > MAX_BACKUP_FILE_BYTES)
+      throw new Error('Offline files exceed the backup size limit.');
+    const cipher = new Blob([Uint8Array.from(atob(entry.data), (c) => c.charCodeAt(0))]);
+    await decryptFile(file, cipher);
+    files.set(file.hash, cipher);
+  }
+  if (files.size) await saveFiles(account, files, check);
 }
 const encoder = new TextEncoder();
 const magic = encoder.encode('ANAGRAM-BACKUP-1');

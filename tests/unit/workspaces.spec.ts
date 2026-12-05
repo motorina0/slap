@@ -120,6 +120,42 @@ describe('Workspace boundaries', () => {
     expect(await encrypted.text()).not.toContain('private content');
     vi.stubGlobal('fetch', async () => new Response(encrypted));
     expect(await (await readFile(file)).text()).toBe('private content');
+    const { savedFile } = await import('#src/services/workspaceCache.ts');
+    const { FILE_PREFIX, restoreSavedFiles } = await import('#src/services/workspaceHistory.ts');
+    await readFile(file, undefined, a, () => {});
+    expect(await (await savedFile(a, file.hash))?.text()).not.toContain('private content');
+    expect(await savedFile(b, file.hash)).toBeUndefined();
+    const rows = [
+      {
+        id: 'original',
+        author: a,
+        channel: 'team',
+        time: new Date().toISOString(),
+        text: FILE_PREFIX + JSON.stringify(file),
+      },
+    ];
+    const ciphertext = Buffer.from(await encrypted.arrayBuffer());
+    await restoreSavedFiles(
+      b,
+      rows,
+      [{ hash: file.hash, data: ciphertext.toString('base64') }],
+      () => {},
+    );
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('test server unavailable');
+    });
+    expect(await (await readFile(file, undefined, b)).text()).toBe('private content');
+    ciphertext[0] ^= 1;
+    await expect(
+      restoreSavedFiles(
+        c,
+        rows,
+        [{ hash: file.hash, data: ciphertext.toString('base64') }],
+        () => {},
+      ),
+    ).rejects.toThrow();
+    expect(await savedFile(c, file.hash)).toBeUndefined();
+    vi.stubGlobal('fetch', async () => new Response(encrypted));
     await expect(readFile({ ...file, key: btoa('X'.repeat(32)) })).rejects.toThrow();
     await expect(readFile({ ...file, hash: a })).rejects.toThrow();
     await expect(readFile({ ...file, url: 'http://example.org' })).rejects.toThrow();
