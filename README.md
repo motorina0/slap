@@ -2,6 +2,8 @@
 
 An independent team chat application based on [LNbits Anagram](https://github.com/lnbits/anagram/tree/f4ab68217ad5864b1b2a8f63807d37fe5b950743). The web app is the first release target. Keep the MIT license and upstream attribution when distributing it.
 
+[See Slap on desktop, tablet and phone](docs/screenshots/README.md) · [Slack feature matrix](docs/slack-parity.md) · [Development handoff](CODEX_HANDOFF.md)
+
 ## Run locally
 
 Use Node 24.

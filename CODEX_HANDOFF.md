@@ -37,3 +37,7 @@ The production web build and bundled Iroh integrity check passed. All 20 default
 ## Conversations, links and huddles
 
 Workspace DMs use the same timeline, threads and Later actions as channels. Followed thread roots synchronize in encrypted preferences. Incoming replies to them appear in Activity. Message links carry only an event reference in a URL fragment and resolve against an accepted conversation in the recipient’s downloaded history. The updated two-user gallery test verified a DM reply, save and copied link on the other participant’s device. Activity, Later, Mentions and Threads have dedicated desktop views and full-screen mobile views. The workspace huddle test passed through the channel button, invite link, decoded audio, messaging during the call and departure. All nine inherited live call scenarios also passed with generated identities.
+
+## Visual evidence
+
+The [gallery](docs/screenshots/README.md) contains 18 captures. It includes the welcome screen, channel and DM timelines, Activity, Later, search, channel management, desktop and phone threads, a tablet viewport, both themes and live screen sharing. Review found cramped invitation fields, a mobile thread header spacing problem and inconsistent DM styling. Those changes were applied and the gallery was regenerated. Captures contain generated test identities and fictional conversations.
