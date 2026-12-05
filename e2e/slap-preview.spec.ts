@@ -15,8 +15,8 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
   test.skip(!process.env.SLAP_PREVIEW, 'Optional screenshot run');
   test.setTimeout(240000);
   const dir = process.env.SLAP_PREVIEW!;
-  const a = await bootstrapUser(browser, TEST_ACCOUNTS['Mara Pop']);
-  const b = await bootstrapUser(browser, TEST_ACCOUNTS['Alex Marin']);
+  const a = await bootstrapUser(browser, TEST_ACCOUNTS['Mara Pop'], { testFiles: true });
+  const b = await bootstrapUser(browser, TEST_ACCOUNTS['Alex Marin'], { testFiles: true });
   const p = a.page,
     q = b.page;
   const shot = async (name: string) => {
@@ -68,7 +68,7 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
     const kickoffRow = p.locator('article.message-row').filter({ hasText: kickoff }).first();
     await kickoffRow.hover();
     await kickoffRow.getByRole('button', { name: 'Save', exact: true }).click();
-    await useTestFileServer(p, q);
+    await useTestFileServer(p);
     await button(p, 'Encrypted file').click();
     await p.getByLabel('File', { exact: true }).setInputFiles({
       name: 'Usability session notes.md',

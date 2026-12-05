@@ -38,11 +38,17 @@ export async function waitForAppBridge(page: Page) {
 export async function bootstrapUser(
   browser: Browser,
   account: TestAccount,
-  options: { relayUrls?: string[]; passiveRestore?: boolean; callMedia?: boolean } = {},
+  options: {
+    relayUrls?: string[];
+    passiveRestore?: boolean;
+    testFiles?: boolean;
+    callMedia?: boolean;
+  } = {},
 ): Promise<BootstrappedUser> {
-  const context = await browser.newContext(
-    options.callMedia ? { permissions: ['microphone', 'camera'], ignoreHTTPSErrors: true } : {},
-  );
+  const context = await browser.newContext({
+    permissions: options.callMedia ? ['microphone', 'camera'] : undefined,
+    ignoreHTTPSErrors: Boolean(options.callMedia || options.testFiles),
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const browserErrors: string[] = [];
