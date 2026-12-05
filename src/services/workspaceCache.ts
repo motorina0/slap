@@ -63,7 +63,10 @@ export async function savedFile(account: string, hash: string): Promise<Blob | u
   try {
     return await new Promise<Blob | undefined>((resolve, reject) => {
       const read = db.transaction('files').objectStore('files').get(hash);
-      read.onsuccess = () => resolve(read.result);
+      read.onsuccess = () => {
+        const value = read.result;
+        resolve(value instanceof ArrayBuffer ? new Blob([value]) : value);
+      };
       read.onerror = () => reject(read.error);
     });
   } finally {
@@ -75,6 +78,13 @@ export async function saveFiles(
   files: Map<string, Blob | undefined>,
   check: () => void,
 ) {
+  // WebKit can reject Blob writes in private browsing contexts. ArrayBuffers
+  // use the ordinary structured-clone path and contain the same ciphertext.
+  const values = new Map<string, ArrayBuffer | undefined>();
+  for (const [hash, ciphertext] of files) {
+    check();
+    values.set(hash, await ciphertext?.arrayBuffer());
+  }
   check();
   const db = await openCache(account, 'files');
   try {
@@ -82,7 +92,7 @@ export async function saveFiles(
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction('files', 'readwrite'),
         store = tx.objectStore('files');
-      for (const [hash, ciphertext] of files) {
+      for (const [hash, ciphertext] of values) {
         if (ciphertext) store.put(ciphertext, hash);
         else store.delete(hash);
       }
