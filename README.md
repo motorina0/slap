@@ -15,7 +15,7 @@ npm ci
 npm run dev
 ```
 
-Open [Slap](http://127.0.0.1:5190). Sign in with a test Nostr identity. Choose **New workspace**, save the group recovery phrase, then add channels and invite teammates under **Manage workspace**. Teammates accept the workspace invitation, open the workspace, then review their delivered channel invitations together. Both parties need a shared reachable relay. **All chats** opens the inherited messenger. Return through **Chat options → Workspaces**.
+Open [Slap](http://127.0.0.1:5190). Sign in with a test Nostr identity. Choose **Create a workspace**, save the group recovery phrase, then add channels and invite teammates under **Manage workspace**. Teammates can share their invitation address under **Join a workspace**. Accepting a workspace invitation on the welcome screen opens that team as its directory syncs. Members can then review their channel invitations together. Both parties need a shared reachable relay. **More → All chats** inside a workspace opens the inherited messenger. Return through **Chat options → Workspaces**.
 
 ## Deploy the web app
 

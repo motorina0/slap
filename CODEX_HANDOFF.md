@@ -90,3 +90,15 @@ ANAGRAM_LIVE_CALL_TEST=1 npm run test:e2e:local -- e2e/calls.spec.ts e2e/parity/
 APP_IROH_RELAY_URL=https://127.0.0.1:7004/ npm run build
 ANAGRAM_LIVE_CALL_TEST=1 npm run test:e2e:pwa
 ```
+
+## Workspace welcome and retired starters
+
+Freshly signed-in users land on a full-width Slap welcome screen with workspace creation, joining, encrypted backup restoration and account settings. Selecting a workspace opens its channels and navigation. Returning accounts reopen their selected workspace on this device. The incoming group ticket can identify a channel or an independent group before its encrypted directory arrives. Slap opens a team automatically only after the accepted group resolves to a workspace. Direct message requests remain pending in the messenger.
+
+New accounts receive no example bot or public-group membership. The version 6 IndexedDB upgrades remove only recognizable unused starter records. A bot chat with stored messages or customized metadata survives. A previously visited, customized, rejoined or cached public room also survives. The independent workspace bot and other integrations remain available. The screenshot gallery includes the welcome screen in desktop, tablet and phone layouts.
+
+Run `npm run test:e2e:local -- e2e/workspace-welcome.spec.ts e2e/workspaces.spec.ts` with Node 24 for the landing page and multi-user invitation flow. The inherited messenger tests explicitly select the account’s All chats preference in their fixtures. Production users reach that preference through More inside a workspace.
+
+Node 24.15.0 passed type checking and the production build. Chromium passed 38 distinct scenarios across authentication, workspace onboarding, multi-user messaging, invitation and membership changes, search, starter removal and legacy messenger compatibility. Seven of the 38 ran against the production PWA. Desktop and phone captures use the dark theme. The tablet capture uses the light theme.
+
+All 1,579 unit cases across 182 files passed with the default test timeout and two workers. During concurrent browser runs, two audio cases timed out. A public-room test also observed its worker’s final inbox read during the idle check. The test now waits for that final empty read before asserting that polling stops.

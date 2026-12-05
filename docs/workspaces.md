@@ -1,5 +1,9 @@
 # Using Slap
 
+## Getting started
+
+On the welcome screen, choose **Create a workspace** to start a team or **Join a workspace** to share your invitation address. Pending group invitations appear here. Accepting one opens the team once Slap receives its encrypted workspace directory. Your other available workspaces appear by name. **Restore from backup** opens an encrypted workspace archive. Account settings are available in the top-right corner.
+
 ## Teams and channels
 
 Each workspace is a private NIP-171 group that doubles as #general. Its encrypted directory links to separate groups. Switch teams with the selector or initials. Direct messages use the existing NIP-17 path. Existing public Nostr rooms remain available in All chats. NIP-29 is unused.
@@ -10,7 +14,7 @@ Each workspace is a private NIP-171 group that doubles as #general. Its encrypte
 | Private | The owner selects a subset of the workspace. Removing someone from the workspace also removes them from private channels. |
 | Shared | Link the same shared group in another workspace. Its owner manages membership separately. Review shared channels explicitly when someone leaves. |
 
-Use Manage workspace to change membership. After accepting the workspace invitation and selecting the team, use Review channel invitations to join some or all of its pending channels. Further invitations can arrive later. Each affected group receives its own update. Removing members rotates the affected group keys. Previously downloaded material stays readable. Changes across groups can finish at different times. If delivery fails, use Resume membership update. Keep recovery phrases separate from the account key. Use one device for administrative changes at a time. Editing the underlying group in another client can leave directory membership out of date.
+Use Manage workspace to change membership. Once the workspace opens, use Review channel invitations to join some or all of its pending channels. Further invitations can arrive later. Each affected group receives its own update. Removing members rotates the affected group keys. Previously downloaded material stays readable. Changes across groups can finish at different times. If delivery fails, use Resume membership update. Keep recovery phrases separate from the account key. Use one device for administrative changes at a time. Editing the underlying group in another client can leave directory membership out of date.
 
 Recommended relays are opt-in. Members need overlapping reachable relays for discovery and synchronization. Workspace members can see the linked channel identifiers. Each channel's directory requires its own current group key.
 
