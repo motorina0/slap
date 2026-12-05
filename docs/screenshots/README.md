@@ -4,7 +4,7 @@ These images come from the running app with generated identities, a fictional No
 
 | View | Capture |
 | --- | --- |
-| Getting started | [Workspace chooser](slap-onboarding.png) · [Workspace home](slap-welcome.png) |
+| Getting started | [Sign-in and account creation](slap-sign-in.png) · [Workspace chooser](slap-onboarding.png) · [Workspace home](slap-welcome.png) |
 | Channel | [Conversation](slap-channel.png) · [Thread](slap-thread.png) · [Light theme](slap-light.png) |
 | Messaging and organization | [Direct messages](slap-dm.png) · [Search](slap-search.png) · [Activity](slap-activity.png) · [Later](slap-later.png) |
 | Workspace management | [Invitations](slap-invite.png) · [Create channel](slap-create-channel.png) · [Channel settings](slap-settings.png) |

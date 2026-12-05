@@ -4,6 +4,8 @@ An independent team chat application based on [LNbits Anagram](https://github.co
 
 [See Slap on desktop, tablet and phone](docs/screenshots/README.md) · [Slack feature matrix](docs/slack-parity.md) · [Development handoff](CODEX_HANDOFF.md)
 
+![Channel conversation and open thread in the fictional North Studio workspace](docs/screenshots/slap-thread.png)
+
 ## Run locally
 
 Use Node 24.
@@ -13,7 +15,7 @@ npm ci
 npm run dev
 ```
 
-Open [Slap](http://127.0.0.1:5190). Sign in with a test Nostr identity. Choose **New workspace**, save the group recovery phrase, then add channels and invite teammates under **Manage workspace**. Each invitee accepts the invitations on the same relays and selects the workspace. **All chats** opens the inherited messenger. Return through **Chat options → Workspaces**.
+Open [Slap](http://127.0.0.1:5190). Sign in with a test Nostr identity. Choose **New workspace**, save the group recovery phrase, then add channels and invite teammates under **Manage workspace**. Teammates accept the workspace invitation, open the workspace, then review their delivered channel invitations together. Both parties need a shared reachable relay. **All chats** opens the inherited messenger. Return through **Chat options → Workspaces**.
 
 ## Deploy the web app
 

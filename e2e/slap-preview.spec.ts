@@ -1,6 +1,7 @@
 import { createWorkspaceRoom } from './fixtures/workspace';
 import { useTestFileServer } from './fixtures/workspace-files';
 import { test, expect, type Page } from '@playwright/test';
+import { generateSecretKey, getPublicKey } from 'nostr-tools';
 import {
   bootstrapUser,
   disposeUsers,
@@ -32,6 +33,15 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
     await expect(p.getByText(text, { exact: true }).first()).toBeVisible();
   };
   try {
+    const welcome = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const landing = await welcome.newPage();
+      await landing.goto('/');
+      await expect(landing.getByTestId('auth-create-account-button')).toBeVisible();
+      await landing.screenshot({ path: dir + '/slap-sign-in.png', animations: 'disabled' });
+    } finally {
+      await welcome.close();
+    }
     await p.setViewportSize({ width: 1440, height: 900 });
     // Capture only the chooser. No account or group recovery material appears in previews.
     await expect(button(p, '＋ New workspace')).toBeVisible();
@@ -212,8 +222,15 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
     await expect(p.locator('.app-shell.slap.channel')).toBeVisible();
     await expect(p.locator('body')).not.toHaveClass(/body--dark/);
     await shot('slap-light');
+    const candidate = getPublicKey(generateSecretKey());
+    await p.evaluate(async (key) => {
+      const { useChatStore } = await import('/src/stores/chatStore.svelte.ts');
+      await useChatStore().addContact('Jules Harris', key);
+    }, candidate);
     await button(p, 'Invite people').click();
     const dialog = p.getByRole('dialog');
+    await dialog.getByPlaceholder('Search by name').fill('Jules');
+    await expect(dialog.getByRole('checkbox', { name: /Jules Harris/ })).toBeVisible();
     const fits = () =>
       dialog.evaluate((el) =>
         [el, ...el.querySelectorAll('.ws.form')].every(
