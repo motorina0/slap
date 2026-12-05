@@ -21,3 +21,7 @@ The root and workspace bot use the patched ws 8.23.1 dependency. Fresh installat
 ## Private files
 
 Workspace DMs now use the same encrypt-before-upload envelope as channels for the composer, drop and paste paths. The selected conversation and identity are checked again after encryption/upload. Four workspace browser tests passed, including a download on a separate recipient identity and a post-removal refresh.
+
+## Live calls
+
+All nine live Chromium call scenarios passed across a suite run and a targeted rerun. Two and three generated identities exchanged decoded audio, video and shared screens over a local Iroh relay. Tests cover muting, camera selection, mobile and landscape controls, minimized calls, unanswered calls, playback recovery and leaving a room. The decoded-audio check reads the current MediaStream and verifies nonzero samples. The input devices and shared screen were synthetic. Physical devices and native packaging still need verification.

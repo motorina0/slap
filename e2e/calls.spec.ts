@@ -1,3 +1,4 @@
+import { expectAudible } from './fixtures/call-audio';
 import { finishOnboarding } from './auth-helpers';
 import { test, expect, chromium, type Page } from '@playwright/test';
 import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools';
@@ -120,21 +121,7 @@ test('live Iroh audio, video and group room connect two generated accounts', asy
         { timeout: 35000 },
       )
       .toBe('active');
-    await expect
-      .poll(
-        async () =>
-          b.locator('audio').evaluateAll((elements) =>
-            elements.map((element) => ({
-              buffered: element.buffered.length > 0,
-              ready: element.readyState,
-              src: Boolean(element.getAttribute('src')),
-              paused: element.paused,
-              error: element.error?.message,
-            })),
-          ),
-        { timeout: 15000 },
-      )
-      .toContainEqual(expect.objectContaining({ buffered: true }));
+    await expectAudible(b);
     await a.getByTestId('call-camera').click();
     await expect
       .poll(
@@ -202,15 +189,7 @@ test('live Iroh audio, video and group room connect two generated accounts', asy
         { timeout: 25000 },
       )
       .toBe(1);
-    await expect
-      .poll(
-        async () =>
-          b
-            .locator('audio')
-            .evaluateAll((elements) => elements.some((element) => element.buffered.length > 0)),
-        { timeout: 15000 },
-      )
-      .toBe(true);
+    await expectAudible(b, '[data-testid="room-audio-' + getPublicKey(alice) + '"]');
     await a.getByTestId('room-invite').click();
     await expect(a.getByTestId('room-link-hidden')).toBeVisible();
     await expect(a.getByTestId('room-link')).toHaveCount(0);
@@ -236,6 +215,9 @@ test('live Iroh audio, video and group room connect two generated accounts', asy
     await b.getByTestId('room-restore').click();
     await a.getByTestId('room-share-screen').click();
     await expect(b.getByTestId('call-screen-media')).toBeVisible();
+    await expect.poll(() => b.getByTestId('call-screen-media').evaluate(node => (node as HTMLVideoElement).videoWidth)).toBeGreaterThan(0);
+    if (process.env.SLAP_PREVIEW)
+      await b.screenshot({path: process.env.SLAP_PREVIEW + '/slap-huddle-live.png'});
     await b.setViewportSize({ width: 390, height: 844 });
     expect(
       await b

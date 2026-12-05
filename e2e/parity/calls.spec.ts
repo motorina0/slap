@@ -1,3 +1,4 @@
+import { expectAudible } from '../fixtures/call-audio';
 // Ported real-media scenarios. Device capture is synthetic; transport and playback are real.
 import path from 'node:path';
 import { generateSecretKey } from 'nostr-tools';
@@ -40,56 +41,6 @@ const bobAccount = {
   displayName: 'Bob Calls',
 };
 
-// Check decoded, audible samples in both directions, rather than container time alone.
-async function expectAudible(page: Page, selector = '[data-testid="call-remote-audio"]') {
-  // Speaker monitoring may open another capture of this media element. Chromium
-  // can leave an older capture silent, so each assertion obtains a fresh sample.
-  await page.evaluate(async () => {
-    const scope = window as unknown as { callAudioTest?: { context: AudioContext } };
-    const previous = scope.callAudioTest;
-    scope.callAudioTest = undefined;
-    if (previous && previous.context.state !== 'closed') await previous.context.close();
-  });
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async (selector) => {
-          const element = document.querySelector<HTMLAudioElement>(selector);
-          if (!element || element.paused || element.muted || !element.src.startsWith('blob:'))
-            return false;
-          const scope = window as unknown as {
-            callAudioTest?: { context: AudioContext; analyser: AnalyserNode; sourceUrl: string };
-          };
-          if (!scope.callAudioTest || scope.callAudioTest.sourceUrl !== element.src) {
-            const previous = scope.callAudioTest;
-            scope.callAudioTest = undefined;
-            if (previous && previous.context.state !== 'closed') await previous.context.close();
-            const context = new AudioContext();
-            const analyser = context.createAnalyser();
-            // Capture a copy instead of diverting playback through Web Audio, which bypasses setSinkId.
-            const captured = (
-              element as HTMLAudioElement & { captureStream(): MediaStream }
-            ).captureStream();
-            if (!captured.getAudioTracks().length) {
-              await context.close();
-              return false;
-            }
-            context.createMediaStreamSource(captured).connect(analyser);
-            const silent = context.createGain();
-            silent.gain.value = 0;
-            analyser.connect(silent).connect(context.destination);
-            scope.callAudioTest = { context, analyser, sourceUrl: element.src };
-          }
-          await scope.callAudioTest.context.resume();
-          const samples = new Float32Array(2048);
-          scope.callAudioTest.analyser.getFloatTimeDomainData(samples);
-          return samples.some((value) => Math.abs(value) > 0.003);
-        }, selector),
-      { timeout: 15_000 },
-    )
-    .toBe(true);
-}
-
 async function expectFilledStage(page: Page) {
   await expect(page.getByTestId('call-stage')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
   await expect
@@ -121,6 +72,11 @@ async function expectFilledStage(page: Page) {
       }),
     )
     .toBe(true);
+}
+
+function videoSource(element: Element) {
+  const video = element as HTMLVideoElement;
+  return video.srcObject instanceof MediaStream ? video.srcObject.id : video.currentSrc;
 }
 
 async function chooseCustomCallRelay(page: Page) {
@@ -179,13 +135,10 @@ test('video and audio calls carry real media over Iroh, support mute and survive
     }
     await expectAudible(alice.page);
     await expectAudible(bob.page);
-    const oldCameraUrl = await bob.page.getByTestId('call-remote-media').getAttribute('src');
+    const oldCameraUrl = await bob.page.getByTestId('call-remote-media').evaluate(videoSource);
     await alice.page.getByTestId('call-camera-menu').click();
     await alice.page.getByTestId('call-camera-source-0').click();
-    await expect(bob.page.getByTestId('call-remote-media')).not.toHaveAttribute(
-      'src',
-      oldCameraUrl!,
-    );
+    await expect.poll(() => bob.page.getByTestId('call-remote-media').evaluate(videoSource)).not.toBe(oldCameraUrl);
     await expect
       .poll(() =>
         bob.page
@@ -422,7 +375,7 @@ test('unsupported browsers and busy devices report the actual problem before neg
   }
 });
 
-test('a peer with no responding call client ends negotiation after ten seconds', async ({
+test('an unanswered call releases media when the ringing deadline expires', async ({
   browser,
 }) => {
   const alice = await bootstrapUser(
@@ -440,11 +393,11 @@ test('a peer with no responding call client ends negotiation after ten seconds',
     await navigateToChat(alice.page, bob.session.publicKey);
     await bob.context.close();
     await alice.page.getByRole('button', { name: 'Audio call', exact: true }).click();
-    await expect(alice.page.getByTestId('call-status')).toContainText('No call response', {
-      timeout: 20_000,
+    await expect(alice.page.getByTestId('call-status')).toHaveText('No answer', {
+      timeout: 70_000,
     });
     const snapshot = await alice.page.evaluate(() => window.__appE2E__.getCallSnapshot());
-    expect(snapshot.session?.endReason).toBe('unsupported');
+    expect(snapshot.session?.endReason).toBe('timeout');
     expect(snapshot.hasLocalStream).toBe(false);
     await expectNoUnexpectedBrowserErrors([alice]);
   } finally {
@@ -487,7 +440,7 @@ test('blocked audio playback has its own recovery action and works in the mobile
       );
       const original = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () {
-        if (this.tagName === 'AUDIO' && this.src.startsWith('blob:') && scope.blockCallAudio)
+        if (this.tagName === 'AUDIO' && (this.srcObject instanceof MediaStream || this.src.startsWith('blob:')) && scope.blockCallAudio)
           return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
         return original.call(this);
       };
@@ -748,10 +701,10 @@ test('three users join a shared call link, exchange Iroh media, share screens an
         );
       }),
     ).toBe(true);
-    const oldCameraUrl = await peerCamera.getAttribute('src');
+    const oldCameraUrl = await peerCamera.evaluate(videoSource);
     await alice.page.getByTestId('room-camera-menu').click();
     await alice.page.getByTestId('room-camera-source-0').click();
-    await expect(peerCamera).not.toHaveAttribute('src', oldCameraUrl!);
+    await expect.poll(() => peerCamera.evaluate(videoSource)).not.toBe(oldCameraUrl);
     await expect
       .poll(() => peerCamera.evaluate((node) => (node as HTMLVideoElement).videoWidth))
       .toBeGreaterThan(0);
@@ -879,6 +832,8 @@ test('three users join a shared call link, exchange Iroh media, share screens an
         )
         .toBe(true);
     }
+    if (!(await bob.page.getByTestId('room-max-fill').isVisible()))
+      await bob.page.getByTestId('room-more').click();
     await bob.page.getByTestId('room-max-fill').click();
     for (const size of [
       { width: 1440, height: 900 },
