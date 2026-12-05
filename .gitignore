@@ -157,6 +157,8 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 # Slap web and native builds
+/slap-git.zip
+/slap.bundle
 # Dependencies and generated application output
 node_modules/
 .svelte-kit/

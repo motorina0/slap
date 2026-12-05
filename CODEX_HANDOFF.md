@@ -1,0 +1,15 @@
+# Slap development handoff
+
+Slap is an independent, web/PWA-first team chat application based on LNbits Anagram at `f4ab68217ad5864b1b2a8f63807d37fe5b950743`. Preserve the MIT license, upstream attribution and Tauri entry points. Use existing Anagram NIPs and transports. Avoid NIP-29, new infrastructure and proprietary services. Keep tests on generated identities and isolated relays.
+
+## Restore milestone
+
+`main` advanced from `ba5a921` to `6e82eb2` by fast-forward. The verified implementation is on [motorina0/slap](https://github.com/motorina0/slap). The ZIP is retained locally. Push only to this fork. Workspace directories are group-signed, epoch-encrypted NIP-78 events. Private messages use NIP-17/59 and private groups use Anagram’s NIP-171 draft. Preferences are self-encrypted. Calls use Iroh and files use Blossom.
+
+## Develop and verify
+
+Use Node 24, run `npm ci`, then `npm run dev`. The app listens on http://127.0.0.1:5190. Run `npm run check`, `npm run test:unit` and `npm run build`. Playwright starts its own loopback relays. Run `npm run test:e2e:local -- e2e/workspaces.spec.ts`. Set `SLAP_PREVIEW` to a directory to enable the preview scenario. The standalone workspace bot uses its own lockfile and `npm ci && npm test` in bot-example/workspace. Native and live media require separate verification.
+
+## Restore results and priorities
+
+The restored commit passed type checking, two bot checks and all four workspace/preview browser scenarios on Node 24. Baseline unit testing exposed a generated TypeScript config race during package installation and a macOS temporary-path alias in the AppImage test. Chromium requires a process-launch permission on this host. See [the feature matrix](docs/slack-parity.md) for audited behavior, limits, priorities and tests. Current priorities are encrypted workspace DM attachments, safe thread replies, simpler invitations, activity/search and mobile threads. Prior session results are historical.
