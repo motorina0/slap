@@ -102,3 +102,11 @@ Run `npm run test:e2e:local -- e2e/workspace-welcome.spec.ts e2e/workspaces.spec
 Node 24.15.0 passed type checking and the production build. Chromium passed 38 distinct scenarios across authentication, workspace onboarding, multi-user messaging, invitation and membership changes, search, starter removal and legacy messenger compatibility. Seven of the 38 ran against the production PWA. Desktop and phone captures use the dark theme. The tablet capture uses the light theme.
 
 All 1,579 unit cases across 182 files passed with the default test timeout and two workers. During concurrent browser runs, two audio cases timed out. A public-room test also observed its worker’s final inbox read during the idle check. The test now waits for that final empty read before asserting that polling stops.
+
+## Account settings
+
+Account settings share the welcome screen’s Slap colors in light and dark mode. All settings routes use a single Close link in the header. Opening settings from a channel and choosing Close returns to that channel. Opening the settings URL directly returns to the account’s home when closed. On phones, Back to settings opens the list of categories. The account’s chosen accent still applies to controls.
+
+The gallery includes desktop, tablet and phone captures from the running app. Regenerate them with `SLAP_PREVIEW=docs/screenshots npm run test:e2e:local -- e2e/workspace-welcome.spec.ts`.
+
+Node 24.15.0 passed type checking with zero warnings, the production build and all 1,579 unit cases. Chromium verified all seven settings categories, both themes, custom accent persistence and returning to a selected workspace channel. The three browser suites covered 22 distinct scenarios. The checklist scenario timed out during the first run while the development server was reloading changes. It passed in the final eight-case rerun.

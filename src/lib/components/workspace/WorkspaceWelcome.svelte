@@ -14,7 +14,7 @@
   export let onaccept: (chat: Chat) => void;
 </script>
 
-<div class="welcome" data-testid="workspace-welcome">
+<div class="welcome slap-surface" data-testid="workspace-welcome">
   <header>
     <div class="brand"><img src="/pwa/icon-192.png" width="36" height="36" alt="" />Slap</div>
     <button class="settings" onclick={onsettings}><Icon name="settings" />Settings</button>
@@ -62,29 +62,15 @@
 
 <style>
   .welcome {
-    --paper: #fffcff;
-    --ink: #27192d;
-    --muted: #625867;
-    --border: #c9becd;
-    --primary: #087354;
-    --on-primary: white;
     display: flex;
     flex-direction: column;
     height: 100dvh;
     box-sizing: border-box;
-    background: linear-gradient(110deg, #391440, #54215b 68%, #37153f);
-    color: var(--ink);
+    background: var(--slap-frame);
+    color: var(--slap-ink);
     font-family: Arial, Helvetica, sans-serif;
     padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right))
       max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
-  }
-  :global(body.body--dark) .welcome {
-    --paper: #211b24;
-    --ink: #faf4fb;
-    --muted: #cabfcc;
-    --border: #65566b;
-    --primary: #71e1ad;
-    --on-primary: #133529;
   }
   header,
   .brand,
@@ -138,7 +124,7 @@
     min-height: 0;
     overflow: auto;
     border-radius: 12px;
-    background: var(--paper);
+    background: var(--slap-paper);
   }
   section {
     width: min(100%, 560px);
@@ -157,7 +143,7 @@
     margin: 20px 0 12px;
   }
   p {
-    color: var(--muted);
+    color: var(--slap-muted);
     line-height: 1.55;
     max-width: 380px;
     margin: 0 auto 28px;
@@ -172,14 +158,14 @@
   .space {
     min-height: 46px;
     padding: 10px 20px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--slap-border);
     font-weight: 650;
     overflow-wrap: anywhere;
   }
   .actions .primary {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: var(--on-primary);
+    background: var(--slap-primary);
+    border-color: var(--slap-primary);
+    color: var(--slap-on-primary);
   }
   .actions button:hover,
   .space:hover {
@@ -189,7 +175,7 @@
     margin: 12px auto 0;
     min-height: 44px;
     padding: 7px 12px;
-    color: var(--muted);
+    color: var(--slap-muted);
     font-size: 14px;
   }
   .restore:hover {

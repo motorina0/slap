@@ -94,7 +94,11 @@
               aria-label={$translate(`settings.theme.color.${option.id}`)}
               onchange={() => saveThemeAccent(accent)}
             />
-            <span class="accent-swatch" style:--swatch={option.swatch} aria-hidden="true"></span>
+            <span
+              class="accent-swatch"
+              style:--swatch={option.id === 'default' ? 'var(--slap-primary)' : option.swatch}
+              aria-hidden="true"
+            ></span>
           </label>
         {/each}
       </div>

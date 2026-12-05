@@ -25,6 +25,13 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
     await createWorkspaceRoom(p, 'channel', 'design');
     await p.locator('.ws.rail .grow').filter({ hasText: 'design' }).click();
     const channel = p.url().split('/').pop()!;
+    await p.getByRole('navigation', { name: 'Workspace shortcuts' })
+      .getByRole('button', { name: 'Settings', exact: true })
+      .click();
+    await expect(p.getByTestId('settings-profile-item')).toBeVisible();
+    await expect(p.getByRole('button', { name: /^(chats|contacts)$/i })).toHaveCount(0);
+    await p.getByRole('link', { name: 'Close', exact: true }).click();
+    await expect(p.getByTestId('chat-thread')).toHaveAttribute('data-chat-public-key', channel);
     await p.getByText('Manage workspace', { exact: true }).click();
     await button(p, 'Manage members').click();
     await p.getByRole('textbox', { name: 'Members', exact: true }).fill(member.session.npub);

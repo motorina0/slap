@@ -26,6 +26,7 @@ test('settings routes, mobile back navigation, appearance and language persist',
   await login(page);
   await page.getByRole('button', { name: 'settings', exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/profile$/);
+  await expect(page.getByRole('button', { name: /^(chats|contacts)$/i })).toHaveCount(0);
   for (const id of [
     'profile',
     'relays',
@@ -49,7 +50,7 @@ test('settings routes, mobile back navigation, appearance and language persist',
   const previousWidth = Number(await splitter.getAttribute('aria-valuenow'));
   await splitter.press('ArrowRight');
   await expect(splitter).toHaveAttribute('aria-valuenow', String(previousWidth + 16));
-  await page.getByRole('button', { name: 'chats', exact: true }).click();
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('separator', { name: 'Resize left panel' })).toHaveAttribute(
     'aria-valuenow',
     String(previousWidth + 16),
@@ -182,7 +183,8 @@ test('notifications can be disabled, media validates, diagnostics redact and log
   await page.getByTestId('settings-logout-item').click();
   await expect(page.getByRole('dialog')).toContainText('remove your saved key');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Close', exact: true })).toBeVisible();
   await page.getByTestId('settings-logout-item').click();
   await page.getByTestId('settings-logout-confirm').click();
   await expect(page.getByTestId('auth-create-account-button')).toBeVisible();
@@ -225,7 +227,7 @@ test('failed private preference saves keep previous values and never surface sec
   expect(await page.locator('body').textContent()).not.toContain(nip19.nsecEncode(account.key));
 });
 
-test('force refresh preserves account data and contacts navigation works from settings', async ({
+test('force refresh preserves account data when leaving settings', async ({
   page,
 }) => {
   const account = await login(page);
@@ -249,6 +251,7 @@ test('force refresh preserves account data and contacts navigation works from se
     { peer },
   );
   await page.getByRole('button', { name: 'settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'contacts', exact: true }).click();
   await expect(page.getByRole('button', { name: /Settings contact/ })).toBeVisible();
   await page.getByRole('button', { name: 'settings', exact: true }).click();
@@ -257,6 +260,7 @@ test('force refresh preserves account data and contacts navigation works from se
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByTestId('settings-profile-item')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('npub'))).toBe(account.pubkey);
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'contacts', exact: true }).click();
   await expect(page.getByRole('button', { name: /Settings contact/ })).toBeVisible();
 });
@@ -310,10 +314,16 @@ test('messages received while viewing settings remain unread until the chat is v
   } finally {
     socket.close();
   }
-  await expect(
-    page.getByRole('button', { name: 'chats', exact: true }).locator('.nav-badge'),
-  ).toHaveText('1');
-  await page.getByRole('button', { name: 'chats', exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(async (id) => {
+        const { useChatStore } = await import('/src/stores/chatStore.svelte.ts');
+        return useChatStore().inboxChats.find((chat) => chat.id === id)?.unreadCount;
+      }, peer),
+    )
+    .toBe(1);
+  await expect(page.getByRole('button', { name: /^(chats|contacts)$/i })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Close', exact: true }).click();
   await expect(
     page.getByTestId('message-bubble').filter({ hasText: 'New message while in settings' }),
   ).toBeVisible();
@@ -336,6 +346,8 @@ test('settings keep compact controls and relay rows on desktop and mobile', asyn
       'developer',
     ]) {
       await page.goto(`/settings/${section}`);
+      await expect(page.getByRole('link', { name: 'Close', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^(chats|contacts)$/i })).toHaveCount(0);
       const content = page.locator('.settings-body');
       await expect(content.locator('input, button, select').first()).toBeVisible();
       expect(await content.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -378,7 +390,7 @@ test('accent swatches persist and restore the exact original light and dark pale
   await page.goto('/settings/theme');
   const picker = page.getByRole('group', { name: 'Accent color' });
   const dark = page.getByRole('switch', { name: 'Dark mode', exact: true });
-  const original = picker.getByRole('radio', { name: 'Default blue', exact: true });
+  const original = picker.getByRole('radio', { name: 'Slap (default)', exact: true });
   const colors = ['Cyan', 'Green', 'Pink', 'Orange', 'Purple', 'Red', 'Slate', 'Gold'];
   const palette = () =>
     page.evaluate(() => {
@@ -394,12 +406,23 @@ test('accent swatches persist and restore the exact original light and dark pale
   for (const mode of ['light', 'dark']) {
     await dark.setChecked(mode === 'dark');
     const baseline = await palette();
+    const settings = page.locator('.settings-page');
+    await expect(settings).toHaveCSS(
+      'color', mode === 'dark' ? 'rgb(250, 244, 251)' : 'rgb(39, 25, 45)',
+    );
+    await expect(page.getByTestId('settings-theme-item')).toHaveCSS(
+      'background-color', mode === 'dark' ? 'rgb(80, 53, 84)' : 'rgb(228, 211, 232)',
+    );
     expect(baseline['--q-primary']).toBe(mode === 'dark' ? '#64b5f6' : '#4fa9e6');
     expect(baseline['--nc-sent']).toBe(mode === 'dark' ? '#2b5278' : '#dfefff');
     expect(baseline['--nc-active']).toBe(mode === 'dark' ? '#2b5278' : '#5a9bd5');
     for (const color of colors) {
       await picker.getByRole('radio', { name: color, exact: true }).check();
       const selected = await palette();
+      const settingsAccent = await picker.evaluate((node) =>
+        getComputedStyle(node).getPropertyValue('--q-primary').trim(),
+      );
+      expect(settingsAccent).toBe(selected['--q-primary']);
       expect(selected['--q-primary']).not.toBe(baseline['--q-primary']);
       expect(selected['--nc-sent']).not.toBe(baseline['--nc-sent']);
       expect(selected['--nc-active']).not.toBe(baseline['--nc-active']);

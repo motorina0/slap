@@ -9,7 +9,6 @@
   import ActionFeedback from '../ActionFeedback.svelte';
   import PrivacySupportLinks from '#src/lib/components/PrivacySupportLinks.svelte';
   import { useNostrStore } from '#src/stores/nostrStore.svelte.ts';
-  import { useChatStore } from '#src/stores/chatStore.svelte.ts';
   import { useAppUpdateStore } from '#src/stores/appUpdateStore.svelte.ts';
   import {
     readDesktopSidebarWidthPreference,
@@ -21,10 +20,7 @@
   const route = toStore(() => page.url.pathname);
   const nostr = useNostrStore(),
     update = useAppUpdateStore();
-  const state = toStore(() => ({
-    update: update.hasUpdateAvailable,
-    unread: useChatStore().unreadChatCount,
-  }));
+  const hasUpdate = toStore(() => update.hasUpdateAvailable);
   const items = [
     ['profile', 'profile.profile', 'face'],
     ['relays', 'relays.title', 'satellite_alt'],
@@ -34,10 +30,10 @@
     ['language', 'settings.language.titlePlural', 'language'],
     ['developer', 'developer.developer', 'terminal'],
   ];
-  export let beforeWorkspace = false;
+  export let returnPath = '/chats';
   export let width = readDesktopSidebarWidthPreference();
   let developerPanel: { refresh: () => Promise<void> } | undefined;
-  let resizing = false;
+  let resizeOffset: number | null = null;
   let mobile = matchMedia('(max-width: 767px)').matches;
   let confirmation: '' | 'logout' | 'refresh' = '',
     busy = false,
@@ -47,7 +43,7 @@
   $: item =
     items.find(([id]) => id === slug) ??
     (slug === 'status' ? ['status', 'common.status', 'info'] : items[0]);
-  $: if (!mobile && !slug) void goto('/settings/profile', { replaceState: true });
+  $: if (!mobile && !slug) void goto('/settings/profile', { replace: true });
   function resize(value: number) {
     width = Math.round(
       Math.max(
@@ -97,138 +93,137 @@
 <svelte:window
   onresize={() => (mobile = matchMedia('(max-width: 767px)').matches)}
   onpointermove={(e) => {
-    if (resizing) resize(e.clientX);
+    if (resizeOffset !== null) resize(e.clientX - resizeOffset);
   }}
-  onpointerup={() => (resizing = false)}
-  onblur={() => (resizing = false)}
+  onpointerup={() => (resizeOffset = null)}
+  onblur={() => (resizeOffset = null)}
 />
-<div
-  class="app-shell settings-shell"
-  class:show-thread={!!slug}
-  style:--desktop-sidebar-width={`${width}px`}
->
-  <aside class="sidebar">
-    <header class="sidebar-header">
-      <h1>{$translate('settings.settings')}</h1>
-      <button
-        class="icon-button"
-        data-testid="settings-force-refresh-button"
-        aria-label={$translate('settings.forceRefresh')}
-        onclick={() => confirm('refresh')}
-        ><Icon name="refresh" />{#if $state.update}<span class="update-dot"></span>{/if}</button
-      >
-    </header>
-    <div class="sidebar-content">
-      {#each items as [id, title, icon]}<button
-          class="settings-item"
-          class:active={slug === id}
-          data-testid={`settings-${id}-item`}
-          onclick={() => goto(`/settings/${id}`)}
-          ><Icon name={icon} /><span>{$translate(title)}</span></button
-        >{/each}
-      <button
-        class="settings-item danger-text"
-        data-testid="settings-logout-item"
-        onclick={() => confirm('logout')}
-        ><Icon name="logout" /><span>{$translate('settings.logOut')}</span></button
-      >
-      <PrivacySupportLinks />
+<div class="settings-page slap-surface">
+  <header class="settings-masthead">
+    <div class="settings-brand">
+      <img src="/pwa/icon-192.png" width="32" height="32" alt="" />Slap
     </div>
-    {#if beforeWorkspace}
-      <button class="settings-item" onclick={() => goto('/chats')}><Icon name="back" />Back to workspaces</button>
-    {:else}<nav class="nav-rail" aria-label="Main navigation">
-      {#each ['chats', 'contacts', 'settings'] as target}<button
-          class="nav-rail__btn"
-          class:nav-rail__btn--active={target === 'settings'}
-          aria-label={target}
-          onclick={() => goto(`/${target}`)}
-          ><Icon name={target} />{#if target === 'chats' && $state.unread}<span
-              class="badge nav-badge">{$state.unread}</span
-            >{/if}</button
-        >{/each}
-    </nav>{/if}
-  </aside>
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
-  <div
-    class="sidebar-resizer"
-    role="separator"
-    aria-label="Resize left panel"
-    aria-orientation="vertical"
-    aria-valuemin={MIN_DESKTOP_SIDEBAR_WIDTH}
-    aria-valuemax={Math.min(MAX_DESKTOP_SIDEBAR_WIDTH, innerWidth * 0.75)}
-    aria-valuenow={width}
-    tabindex="0"
-    onpointerdown={(e) => {
-      e.preventDefault();
-      resizing = true;
-    }}
-    onkeydown={(e) => {
-      if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
-        e.preventDefault();
-        resize(width + (e.key === 'ArrowLeft' ? -16 : 16));
-      }
-    }}
-  ></div>
-  <main class="main-panel">
-    <ActionFeedback />
-    <header class="settings-detail-header">
-      <button
-        class="icon-button mobile-back"
-        aria-label={$translate('settings.backSettings')}
-        onclick={() => goto('/settings')}><Icon name="back" /></button
-      ><Icon name={item[2]} />
-      <h2>{$translate(item[1])}</h2>
-      {#if item[0] === 'developer'}<div class="settings-detail-actions">
-          <button class="link" onclick={() => developerPanel?.refresh()}
-            ><Icon name="refresh" />{$translate('common.refresh')}</button
-          >
-        </div>{/if}
-    </header>
-    <div class="settings-body">
-      {#key item[0]}
-        {#if item[0] === 'profile'}{#await import('./ProfileSettings.svelte') then component}<component.default
-            />{/await}
-        {:else if item[0] === 'relays'}{#await import('./RelaySettings.svelte') then component}<component.default
-            />{/await}
-        {:else if item[0] === 'notifications'}{#await import('./NotificationSettings.svelte') then component}<component.default
-            />{/await}
-        {:else if item[0] === 'developer' || item[0] === 'status'}{#await import('./DeveloperSettings.svelte') then component}<component.default
-              bind:this={developerPanel}
-            />{/await}
-        {:else}{#await import('./PreferenceSettings.svelte') then component}<component.default
-              section={item[0]}
-            />{/await}{/if}
-      {/key}
-    </div>
-  </main>
-</div>
-<dialog
-  bind:this={dialog}
-  use:dismissOnBackdrop={() => {
-    if (!busy) dialog.close();
-  }}
-  class="settings-dialog"
-  oncancel={(e) => {
-    if (busy) e.preventDefault();
-  }}
->
-  <h2>{$translate(confirmation === 'logout' ? 'settings.logOut' : 'settings.forceRefresh')}</h2>
-  {#if confirmation === 'logout'}<p>{$translate('settings.logout.confirmation')}</p>
-    <p>{$translate('settings.logout.redirectNotice')}</p>{:else}{#if $state.update}<p>
-        {$translate('settings.forceRefresh.newVersionNotice')}
-      </p>{/if}
-    <p>{$translate('settings.forceRefreshOnlyStart')}</p>{/if}
-  {#if error}<p role="alert" class="error">{error}</p>{/if}
-  <div class="settings-actions">
-    <button class="outline" disabled={busy} onclick={() => dialog.close()}
-      >{$translate('common.cancel')}</button
-    ><button
-      class:danger={confirmation === 'logout'}
-      class:primary={confirmation !== 'logout'}
-      disabled={busy}
-      data-testid={`settings-${confirmation === 'logout' ? 'logout' : 'force-refresh'}-confirm`}
-      onclick={perform}
-      >{$translate(confirmation === 'logout' ? 'settings.logOut' : 'settings.forceRefresh')}</button
+    <a class="settings-close" href={returnPath}><Icon name="close" />{$translate('common.close')}</a
     >
+  </header>
+  <div
+    class="app-shell settings-shell"
+    class:show-thread={!!slug}
+    style:--desktop-sidebar-width={`${width}px`}
+  >
+    <aside class="sidebar">
+      <header class="sidebar-header">
+        <h1>{$translate('settings.settings')}</h1>
+        <button
+          class="icon-button"
+          data-testid="settings-force-refresh-button"
+          aria-label={$translate('settings.forceRefresh')}
+          onclick={() => confirm('refresh')}
+          ><Icon name="refresh" />{#if $hasUpdate}<span class="update-dot"></span>{/if}</button
+        >
+      </header>
+      <div class="sidebar-content">
+        {#each items as [id, title, icon]}<button
+            class="settings-item"
+            class:active={slug === id}
+            aria-current={slug === id ? 'page' : undefined}
+            data-testid={`settings-${id}-item`}
+            onclick={() => goto(`/settings/${id}`)}
+            ><Icon name={icon} /><span>{$translate(title)}</span></button
+          >{/each}
+        <button
+          class="settings-item danger-text"
+          data-testid="settings-logout-item"
+          onclick={() => confirm('logout')}
+          ><Icon name="logout" /><span>{$translate('settings.logOut')}</span></button
+        >
+        <PrivacySupportLinks />
+      </div>
+    </aside>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+    <div
+      class="sidebar-resizer"
+      role="separator"
+      aria-label="Resize left panel"
+      aria-orientation="vertical"
+      aria-valuemin={MIN_DESKTOP_SIDEBAR_WIDTH}
+      aria-valuemax={Math.min(MAX_DESKTOP_SIDEBAR_WIDTH, innerWidth * 0.75)}
+      aria-valuenow={width}
+      tabindex="0"
+      onpointerdown={(e) => {
+        e.preventDefault();
+        resizeOffset = e.clientX - width;
+      }}
+      onkeydown={(e) => {
+        if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          e.preventDefault();
+          resize(width + (e.key === 'ArrowLeft' ? -16 : 16));
+        }
+      }}
+    ></div>
+    <main class="main-panel">
+      <ActionFeedback />
+      <header class="settings-detail-header">
+        <button
+          class="icon-button mobile-back"
+          aria-label={$translate('settings.backSettings')}
+          onclick={() => goto('/settings')}><Icon name="back" /></button
+        ><Icon name={item[2]} />
+        <h2>{$translate(item[1])}</h2>
+        {#if item[0] === 'developer'}<div class="settings-detail-actions">
+            <button class="link" onclick={() => developerPanel?.refresh()}
+              ><Icon name="refresh" />{$translate('common.refresh')}</button
+            >
+          </div>{/if}
+      </header>
+      <div class="settings-body">
+        {#key item[0]}
+          {#if item[0] === 'profile'}{#await import('./ProfileSettings.svelte') then component}<component.default
+              />{/await}
+          {:else if item[0] === 'relays'}{#await import('./RelaySettings.svelte') then component}<component.default
+              />{/await}
+          {:else if item[0] === 'notifications'}{#await import('./NotificationSettings.svelte') then component}<component.default
+              />{/await}
+          {:else if item[0] === 'developer' || item[0] === 'status'}{#await import('./DeveloperSettings.svelte') then component}<component.default
+                bind:this={developerPanel}
+              />{/await}
+          {:else}{#await import('./PreferenceSettings.svelte') then component}<component.default
+                section={item[0]}
+              />{/await}{/if}
+        {/key}
+      </div>
+    </main>
   </div>
-</dialog>
+  <dialog
+    bind:this={dialog}
+    use:dismissOnBackdrop={() => {
+      if (!busy) dialog.close();
+    }}
+    class="settings-dialog"
+    oncancel={(e) => {
+      if (busy) e.preventDefault();
+    }}
+  >
+    <h2>{$translate(confirmation === 'logout' ? 'settings.logOut' : 'settings.forceRefresh')}</h2>
+    {#if confirmation === 'logout'}<p>{$translate('settings.logout.confirmation')}</p>
+      <p>{$translate('settings.logout.redirectNotice')}</p>{:else}{#if $hasUpdate}<p>
+          {$translate('settings.forceRefresh.newVersionNotice')}
+        </p>{/if}
+      <p>{$translate('settings.forceRefreshOnlyStart')}</p>{/if}
+    {#if error}<p role="alert" class="error">{error}</p>{/if}
+    <div class="settings-actions">
+      <button class="outline" disabled={busy} onclick={() => dialog.close()}
+        >{$translate('common.cancel')}</button
+      ><button
+        class:danger={confirmation === 'logout'}
+        class:primary={confirmation !== 'logout'}
+        disabled={busy}
+        data-testid={`settings-${confirmation === 'logout' ? 'logout' : 'force-refresh'}-confirm`}
+        onclick={perform}
+        >{$translate(
+          confirmation === 'logout' ? 'settings.logOut' : 'settings.forceRefresh',
+        )}</button
+      >
+    </div>
+  </dialog>
+</div>

@@ -2,7 +2,7 @@
 
 ## Getting started
 
-On the welcome screen, choose **Create a workspace** to start a team or **Join a workspace** to share your invitation address. Pending group invitations appear here. Accepting one opens the team once Slap receives its encrypted workspace directory. Your other available workspaces appear by name. **Restore from backup** opens an encrypted workspace archive. Account settings are available in the top-right corner.
+On the welcome screen, choose **Create a workspace** to start a team or **Join a workspace** to share your invitation address. Pending group invitations appear here. Accepting one opens the team once Slap receives its encrypted workspace directory. Your other available workspaces appear by name. **Restore from backup** opens an encrypted workspace archive. Open **Settings** in the top-right corner to manage your account. Choose **Close** to return. You can also open account settings from inside a workspace and return directly to your channel.
 
 ## Teams and channels
 

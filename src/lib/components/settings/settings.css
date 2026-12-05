@@ -1,16 +1,88 @@
+.settings-page {
+  --q-primary: var(--theme-accent-light, var(--slap-primary));
+  --nc-panel-thread-bg: var(--slap-paper);
+  --nc-panel-header-bg: var(--slap-paper);
+  --nc-panel-sidebar-bg: var(--slap-side);
+  --nc-sidebar: var(--slap-paper);
+  --nc-text: var(--slap-ink);
+  --nc-text-secondary: var(--slap-muted);
+  --nc-border: color-mix(in srgb, var(--slap-border) 65%, var(--slap-paper));
+  --nc-search-bg: color-mix(in srgb, var(--slap-ink) 7%, var(--slap-paper));
+  --nc-hover: color-mix(in srgb, var(--slap-ink) 8%, var(--slap-side));
+  --nc-active: var(--slap-selected);
+  --nc-active-text: var(--slap-ink);
+  display: flex;
+  flex-direction: column;
+  height: var(--app-viewport-height, 100dvh);
+  padding: var(--app-top-inset, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+    max(6px, var(--app-bottom-inset, env(safe-area-inset-bottom)))
+    max(6px, env(safe-area-inset-left));
+  background: var(--slap-frame);
+  color: var(--nc-text);
+  font-family: Arial, Helvetica, sans-serif;
+}
+body.body--dark .settings-page {
+  --q-primary: var(--theme-accent-dark, var(--slap-primary));
+}
+.settings-page .app-shell {
+  flex: 1;
+  min-height: 0;
+  border-radius: 12px;
+}
+.settings-masthead,
+.settings-brand,
+.settings-close {
+  display: flex;
+  align-items: center;
+}
+.settings-masthead {
+  justify-content: space-between;
+  padding: 6px clamp(12px, 2.5vw, 36px);
+  flex-shrink: 0;
+  color: white;
+}
+.settings-brand {
+  gap: 8px;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.settings-brand img {
+  border-radius: 8px;
+}
+.settings-close {
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 8px;
+}
+.settings-close:hover {
+  background: #ffffff20;
+}
+.settings-page .primary,
+.settings-page .relay-add-button {
+  color: var(--slap-on-primary);
+}
+.settings-shell .sidebar-content {
+  padding: 4px 10px 12px;
+}
 .settings-shell .settings-item {
-  min-height: 56px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--nc-border);
-  border-radius: 0;
-  gap: 16px;
-  text-align: left;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  gap: 12px;
+  text-align: start;
 }
 .settings-shell .settings-item > span {
   flex: 1;
+  margin: 0;
 }
 .settings-shell .sidebar-header h1 {
-  font-weight: 600;
+  font-weight: 700;
 }
 .settings-detail-header {
   display: flex;
@@ -28,15 +100,19 @@
   margin: 0;
 }
 .settings-body {
-  padding: 18px;
+  padding: clamp(18px, 3vw, 40px);
   overflow: auto;
   flex: 1;
   min-width: 0;
 }
+.settings-body > * {
+  max-width: 860px;
+  margin-inline: auto;
+}
 .settings-card {
   border: 1px solid var(--nc-border);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--nc-sidebar) 92%, transparent);
+  border-radius: 12px;
+  background: var(--nc-sidebar);
   padding: 16px;
   margin-bottom: 16px;
   display: grid;
@@ -223,20 +299,13 @@
   }
 }
 .settings-shell .sidebar-header {
-  height: 58px;
-  border-bottom: 1px solid var(--nc-border);
-  background: var(--nc-panel-header-bg);
-}
-.settings-shell .settings-item {
-  gap: 34px;
+  height: 62px;
+  padding-inline: 22px 12px;
 }
 .settings-shell .settings-item > svg {
   width: 22px;
   height: 22px;
   flex-shrink: 0;
-}
-.settings-shell .settings-item > span {
-  margin: 0;
 }
 .settings-shell .settings-item:not(.active):hover {
   background: var(--nc-hover);
@@ -353,8 +422,11 @@
   border-radius: 12px;
   height: 40px;
   padding: 0 10px;
-  margin-bottom: 36px;
+  margin-bottom: 12px;
   min-width: 0;
+}
+.profile-public-key + .settings-actions {
+  margin-bottom: 16px;
 }
 .profile-public-key > div {
   flex: 1;

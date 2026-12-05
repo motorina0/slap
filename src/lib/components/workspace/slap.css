@@ -1,3 +1,24 @@
+.slap-surface {
+  --slap-frame: linear-gradient(110deg, #391440, #54215b 68%, #37153f);
+  --slap-paper: #fffcff;
+  --slap-ink: #27192d;
+  --slap-muted: #625867;
+  --slap-border: #c9becd;
+  --slap-primary: #087354;
+  --slap-on-primary: white;
+  --slap-side: #f3eaf5;
+  --slap-selected: #e4d3e8;
+}
+body.body--dark .slap-surface {
+  --slap-paper: #211b24;
+  --slap-ink: #faf4fb;
+  --slap-muted: #cabfcc;
+  --slap-border: #65566b;
+  --slap-primary: #71e1ad;
+  --slap-on-primary: #133529;
+  --slap-side: #2b202f;
+  --slap-selected: #503554;
+}
 .app-shell.slap {
   --purple: #391440;
   --side: #f3eaf5;

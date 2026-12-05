@@ -7,13 +7,21 @@ import {
   TEST_ACCOUNTS,
 } from './parity/helpers';
 
-for (const width of [1440, 820, 390]) {
+for (const { width, prefix } of [
+  { width: 1440, prefix: 'slap' },
+  { width: 820, prefix: 'slap-tablet' },
+  { width: 390, prefix: 'slap-mobile' },
+]) {
   test(`workspace welcome offers only workspace actions and settings at ${width}px`, async ({
     browser,
   }) => {
-    const user = await bootstrapUser(browser, TEST_ACCOUNTS['welcome' + width], {
-      surface: 'workspace',
-    });
+    const user = await bootstrapUser(
+      browser,
+      { ...TEST_ACCOUNTS['welcome' + width], displayName: 'Alex Morgan' },
+      {
+        surface: 'workspace',
+      },
+    );
     const page = user.page;
     try {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
@@ -55,14 +63,8 @@ for (const width of [1440, 820, 390]) {
       });
       expect(defaults).toEqual({ people: [user.session.publicKey], rooms: 0 });
       if (process.env.SLAP_PREVIEW) {
-        const filename =
-          width === 390
-            ? 'slap-mobile-onboarding'
-            : width === 820
-              ? 'slap-tablet-onboarding'
-              : 'slap-onboarding';
         await page.screenshot({
-          path: process.env.SLAP_PREVIEW + '/' + filename + '.png',
+          path: `${process.env.SLAP_PREVIEW}/${prefix}-onboarding.png`,
           animations: 'disabled',
         });
       }
@@ -76,7 +78,19 @@ for (const width of [1440, 820, 390]) {
         await page.keyboard.press('Escape');
       }
       await welcome.getByRole('button', { name: 'Settings' }).click();
-      await page.getByRole('button', { name: 'Back to workspaces' }).click();
+      await expect(page.getByRole('link', { name: 'Close', exact: true })).toBeVisible();
+      await page.goto('/settings/');
+      await expect(page.getByTestId('settings-profile-item')).toBeVisible();
+      await expect(page.getByRole('button', { name: /^(chats|contacts)$/i })).toHaveCount(0);
+      await expect(page.locator('.settings-page .nav-rail')).toHaveCount(0);
+      if (width > 767) await expect(page.getByTestId('profile-name')).toHaveValue('Alex Morgan');
+      if (process.env.SLAP_PREVIEW) {
+        await page.screenshot({
+          path: `${process.env.SLAP_PREVIEW}/${prefix}-account-settings.png`,
+          animations: 'disabled',
+        });
+      }
+      await page.getByRole('link', { name: 'Close', exact: true }).click();
       await expect(welcome).toBeVisible();
       expect(user.browserErrors).toEqual([]);
     } finally {

@@ -996,7 +996,14 @@
       contactsRefreshBusy = false;
     }
   }
+  let settingsReturnPath = '/chats';
   async function nav(next: typeof section) {
+    if (next === 'settings') {
+      settingsReturnPath =
+        routedChatId || publicLink || showRequests || section === 'contacts'
+          ? $page.url.pathname
+          : '/chats';
+    }
     mobileThread = false;
     await goto(`/${next}`);
     if (next === 'contacts') await loadContacts();
@@ -1663,7 +1670,7 @@
 {#if section === 'settings'}
   {#await import('./settings/SettingsShell.svelte') then component}<component.default
       bind:width={sidebarWidth}
-      beforeWorkspace={$workspaceEnabled && !workspace}
+      returnPath={settingsReturnPath}
     />{/await}
 {:else if workspaceWelcome}
   {#if account}{#key account}{@render workspaceControls(true)}{/key}{/if}
