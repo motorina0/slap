@@ -1,0 +1,84 @@
+name: Call media regression checks
+on:
+  pull_request:
+    paths:
+      [
+        'src/**/*call*',
+        'src/**/*Call*',
+        'src/**/*iroh*',
+        'src/**/*Iroh*',
+        'src/lib/platform/**',
+        'src/lib/components/shell.css',
+        'src/app.css',
+        'iroh-calls/**',
+        'static/iroh/**',
+        'src-tauri/**',
+        'e2e/*call*',
+        'e2e/ios-layout.spec.ts',
+        'e2e/auth-helpers.ts',
+        'e2e/fixtures/**',
+        'scripts/native-calls/**',
+        'scripts/test-relay.mjs',
+        'scripts/verify-iroh.mjs',
+        '.github/workflows/call-checks.yml',
+        '.node-version',
+        'package.json',
+        'package-lock.json',
+        'playwright.config.ts',
+        'vite.config.ts',
+      ]
+  push:
+    branches: ['main', 'call-validation/**']
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  # Standalone checks must not cancel checks required by a release.
+  group: call-media-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browsers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            browser: chromium
+          - os: ubuntu-24.04
+            browser: firefox
+          - os: macos-26
+            browser: webkit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run verify:iroh
+      - name: Install WebKit and its dependencies
+        if: runner.os == 'macOS'
+        run: npx playwright install --with-deps webkit
+      - name: Install Linux browser and audio dependencies
+        if: runner.os == 'Linux'
+        run: bash scripts/native-calls/browser-dependencies.sh "${{ matrix.browser }}"
+      - name: Start virtual audio output
+        if: runner.os == 'Linux'
+        # Firefox needs a working output device for AudioContext.resume(), even
+        # when the test generates and measures its audio entirely in the browser.
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=call_tests rate=48000 channels=2
+          pactl set-default-sink call_tests
+          pactl list short sinks
+      - run: npm run test:e2e:local -- --browser ${{ matrix.browser }} e2e/call-packet-audio.spec.ts e2e/call-packet-video.spec.ts e2e/call-playback.spec.ts e2e/call-ui.spec.ts e2e/mobile-call-audio.spec.ts e2e/ios-layout.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: call-media-${{ matrix.browser }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

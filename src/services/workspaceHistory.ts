@@ -1,0 +1,258 @@
+import { chatDataService, type MessageRow } from './chatDataService.ts';
+import { canPost, type Directory } from '#src/stores/nostr/workspace.ts';
+import type { Message, MessageMetadata } from '#src/types/chat.ts';
+import { rememberAccountDatabase } from '#src/utils/indexedDbStorage.ts';
+import { getPublicProfile } from '#src/lib/state/publicProfiles.ts';
+
+export interface Filter {
+  view: string;
+  query: string;
+  author: string;
+  from: string;
+  to: string;
+  channel: string;
+}
+export const blankFilter = (): Filter => ({
+  view: 'Search',
+  query: '',
+  author: '',
+  from: '',
+  to: '',
+  channel: '',
+});
+export const authorName = (key: string) => getPublicProfile(key)?.name || key.slice(0, 12);
+export function eventIds(row: MessageRow) {
+  const edit = (row.meta as MessageMetadata).edited;
+  return [
+    ...(row.event_id ? [row.event_id] : []),
+    ...(typeof edit === 'object' ? edit.previousEventIds : []),
+  ];
+}
+export function asMessage(row: MessageRow, account: string): Message {
+  return {
+    id: String(row.id),
+    chatId: row.chat_public_key,
+    text: row.message,
+    sentAt: row.created_at,
+    eventId: row.event_id,
+    authorPublicKey: row.author_public_key,
+    sender: row.author_public_key === account ? 'me' : 'them',
+    meta: row.meta,
+    nostrEvent: null,
+  };
+}
+export const FILE_PREFIX = 'Anagram encrypted file v1\n';
+export function fileInfo(text: string) {
+  if (!text.startsWith(FILE_PREFIX)) return null;
+  try {
+    const file = JSON.parse(text.slice(FILE_PREFIX.length));
+    if (
+      ['name', 'url', 'key', 'iv', 'hash'].every((k) => typeof file[k] === 'string') &&
+      Number.isSafeInteger(file.bytes)
+    )
+      return file as import('./workspaceFiles.ts').SharedFile;
+  } catch {
+    /* Ordinary text with an invalid attachment header. */
+  }
+  return null;
+}
+export const preview = (text: string) => fileInfo(text)?.name ?? text;
+export async function searchHistory(
+  channels: Directory[],
+  f: Filter,
+  saved: string[],
+  signal: AbortSignal,
+) {
+  const result: MessageRow[] = [];
+  for (const room of channels) {
+    if (f.channel && room.id !== f.channel) continue;
+    let batch = await chatDataService.listLatestMessages(room.id, 200);
+    let count = 0;
+    while (batch.rows.length) {
+      signal.throwIfAborted();
+      for (const row of [...batch.rows].reverse()) {
+        const meta = row.meta as MessageMetadata;
+        if (meta.deleted || !canPost(room, row.author_public_key)) continue;
+        if (
+          f.view === 'Files & links' &&
+          !fileInfo(row.message) &&
+          !meta.attachments?.length &&
+          !/https?:\/\//i.test(row.message)
+        )
+          continue;
+        if (f.view === 'Mentions' && !meta.mentions_me) continue;
+        if (f.view === 'Threads' && !meta.reply) continue;
+        if (f.view === 'Saved' && !eventIds(row).some((key) => saved.includes(key))) continue;
+        if (f.view === 'Pins' && !eventIds(row).some((key) => room.pins.includes(key))) continue;
+        if (f.view === 'Tasks' && !row.message.startsWith('Task · ')) continue;
+        if (f.query && !preview(row.message).toLowerCase().includes(f.query.toLowerCase()))
+          continue;
+        if (
+          f.author &&
+          !(authorName(row.author_public_key) + ' ' + row.author_public_key)
+            .toLowerCase()
+            .includes(f.author.toLowerCase())
+        )
+          continue;
+        if (f.from && Date.parse(row.created_at) < Date.parse(f.from + 'T00:00:00')) continue;
+        if (f.to && Date.parse(row.created_at) > Date.parse(f.to + 'T23:59:59.999')) continue;
+        result.push(row);
+        if (++count === 100) break;
+      }
+      if (!batch.has_more || count === 100) break;
+      batch = await chatDataService.listMessagesBefore(room.id, batch.rows[0], 200);
+    }
+  }
+  return result.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100);
+}
+export async function readThread(room: Directory, id: string) {
+  const allowed = (row: MessageRow | null): row is MessageRow =>
+    !!row &&
+    row.chat_public_key === room.id &&
+    !row.meta.deleted &&
+    canPost(room, row.author_public_key);
+  let root = await chatDataService.getMessageByEventIdOrEditReference(id);
+  if (!allowed(root)) throw new Error('Load this message first.');
+  const ancestors = new Set<number>();
+  while (root && !ancestors.has(root.id)) {
+    ancestors.add(root.id);
+    const parent = (root.meta as MessageMetadata).reply?.eventId;
+    if (!parent) break;
+    const next = await chatDataService.getMessageByEventIdOrEditReference(parent);
+    if (!allowed(next)) break;
+    root = next;
+  }
+  const rows: MessageRow[] = [root];
+  const seen = new Set([root.id]);
+  for (let i = 0; i < rows.length && i < 250; i++) {
+    for (const child of await chatDataService.listMessagesReplyingTo(room.id, eventIds(rows[i]))) {
+      if (allowed(child) && !seen.has(child.id)) {
+        seen.add(child.id);
+        rows.push(child);
+      }
+    }
+  }
+  return [rows[0], ...rows.slice(1).sort((a, b) => a.created_at.localeCompare(b.created_at))];
+}
+
+export interface ArchiveRow {
+  id: string;
+  channel: string;
+  author: string;
+  time: string;
+  text: string;
+}
+export function slackRows(files: { path: string; data: unknown }[]) {
+  const names = new Map<string, string>();
+  for (const f of files)
+    if (f.path.split('/').pop() === 'users.json' && Array.isArray(f.data))
+      for (const u of f.data) if (u?.id) names.set(u.id, String(u.real_name || u.name || u.id));
+  const rows: ArchiveRow[] = [];
+  for (const { path, data } of files) {
+    if (!Array.isArray(data)) continue;
+    for (const m of data) {
+      if (m?.type !== 'message' || typeof m.text !== 'string' || !Number.isFinite(Number(m.ts)))
+        continue;
+      const channel = path.split('/').at(-2) ?? 'Slack';
+      rows.push({
+        id: 'slack:' + channel + ':' + m.ts,
+        channel,
+        author: String(names.get(m.user) || m.username || m.user || 'Slack'),
+        time: new Date(Number(m.ts) * 1000).toISOString(),
+        text: m.text,
+      });
+    }
+  }
+  return rows;
+}
+// Imported authors are historical labels. Keep them out of signed chat history.
+export async function archive(
+  account: string,
+  space: string,
+  rows?: ArchiveRow[],
+  query = '',
+  limit = 200,
+) {
+  const name = 'anagram-archive-' + account;
+  rememberAccountDatabase(name);
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(name, 1);
+    req.onupgradeneeded = () =>
+      req.result.createObjectStore('messages', { keyPath: ['space', 'id'] });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    return await new Promise<ArchiveRow[]>((resolve, reject) => {
+      const tx = db.transaction('messages', rows ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('messages');
+      const found: ArchiveRow[] = [];
+      tx.oncomplete = () => resolve(found);
+      tx.onabort = () => reject(tx.error);
+      if (rows) {
+        for (const row of rows) store.put({ ...row, space });
+      } else {
+        const cursor = store.openCursor(IDBKeyRange.bound([space], [space, []]));
+        cursor.onsuccess = () => {
+          const item = cursor.result;
+          if (!item) return;
+          const row = item.value as ArchiveRow;
+          if (
+            [row.text, row.channel, row.author]
+              .join(' ')
+              .toLowerCase()
+              .includes(query.toLowerCase())
+          )
+            found.push(row);
+          if (found.length < limit) item.continue();
+        };
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
+const encoder = new TextEncoder();
+const magic = encoder.encode('ANAGRAM-BACKUP-1');
+async function backupKey(password: string, salt: Uint8Array<ArrayBuffer>) {
+  if (password.length < 12) throw new Error('Use at least 12 characters for the backup password.');
+  const raw = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, [
+    'deriveKey',
+  ]);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' },
+    raw,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+export async function sealBackup(data: unknown, password: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)),
+    iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: magic },
+    await backupKey(password, salt),
+    encoder.encode(JSON.stringify(data)),
+  );
+  return new Blob([magic, salt, iv, cipher], { type: 'application/octet-stream' });
+}
+export async function openBackup(blob: Blob, password: string) {
+  const data = new Uint8Array(await blob.arrayBuffer());
+  if (!magic.every((byte, i) => data[i] === byte)) throw new Error('Unknown backup format.');
+  const salt = data.slice(magic.length, magic.length + 16),
+    iv = data.slice(magic.length + 16, magic.length + 28);
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv, additionalData: magic },
+    await backupKey(password, salt),
+    data.slice(magic.length + 28),
+  );
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+export function download(blob: Blob, name: string) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name.replace(/[\\/\x00-\x1f]/g, '_');
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}

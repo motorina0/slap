@@ -1,0 +1,204 @@
+import { test, expect, type Page } from '@playwright/test';
+import {
+  bootstrapUser,
+  disposeUsers,
+  TEST_ACCOUNTS,
+  confirmGroupBackup,
+  acceptFirstRequest,
+  openRequests,
+} from './parity/helpers';
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
+async function create(p: Page, kind: string, name: string) {
+  await button(p, '＋ New ' + kind).click();
+  await p.getByLabel('Name', { exact: true }).fill(name);
+  await button(p, 'Continue').click();
+  await confirmGroupBackup(p);
+  await button(p, 'Create group').click();
+  await expect(p.getByRole('dialog')).toBeHidden({ timeout: 35000 });
+}
+test('workspace channels, membership, private thread, pins and encrypted preferences survive reload', async ({
+  browser,
+}) => {
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceOwner);
+  const member = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceMember);
+  const p = owner.page,
+    b = member.page;
+  try {
+    await expect(button(p, '＋ New workspace')).toBeVisible();
+    await create(p, 'workspace', 'Studio');
+    await expect(p.getByRole('heading', { name: 'Studio' })).toBeVisible();
+    const root = p.url().split('/').pop()!;
+    await create(p, 'channel', 'design');
+    await p.locator('.ws.rail .grow').filter({ hasText: 'design' }).click();
+    const channel = p.url().split('/').pop()!;
+    await p.getByText('Manage workspace', { exact: true }).click();
+    await button(p, 'Manage members').click();
+    await p.getByRole('textbox', { name: 'Members', exact: true }).fill(member.session.npub);
+    await button(p, 'Send invitations').click();
+    await expect(p.getByRole('dialog')).toBeHidden({ timeout: 40000 });
+    await p.getByTestId('message-composer-input').fill('Review mockups');
+    await button(p, 'Send message').click();
+    const action = (name: string) =>
+      p
+        .locator('[id^=message-]')
+        .filter({ hasText: 'Review mockups' })
+        .getByRole('button', { name, exact: true });
+    await action('Save').focus();
+    await action('Save').click();
+    await expect(action('Unsave')).toBeVisible();
+    await action('Pin to channel').click();
+    await expect(action('Unpin')).toBeVisible();
+    await action('Thread').click();
+    await p.getByPlaceholder('Reply in thread').fill('Ready tomorrow');
+    await button(p, 'Reply in thread').click();
+    await expect(p.getByRole('dialog')).toContainText('Ready tomorrow');
+    await button(p, 'Close dialog').click();
+    await openRequests(b, { publicKey: channel });
+    await acceptFirstRequest(b, { publicKey: channel });
+    await expect(b.getByText('Review mockups', { exact: true }).first()).toBeVisible();
+    await openRequests(b, { publicKey: root });
+    await acceptFirstRequest(b, { publicKey: root });
+
+    await expect(b.locator('.request-banner')).toBeHidden();
+    await expect(b.getByLabel('Workspace', { exact: true })).toContainText('Studio', {
+      timeout: 25000,
+    });
+    await b.getByLabel('Workspace', { exact: true }).selectOption(root);
+    await b.locator('.ws.rail .grow').filter({ hasText: 'design' }).click();
+    await expect(button(b, 'Manage members')).toHaveCount(0);
+    await button(b, '1 reply').click();
+    await expect(b.getByRole('dialog')).toContainText('Ready tomorrow');
+    await button(b, 'Close dialog').click();
+    await button(p, 'Show replies').click();
+    await p.getByTestId('message-composer-input').fill('Unfinished proposal');
+    await expect
+      .poll(async () => p.getByTestId('message-composer-input').inputValue())
+      .toBe('Unfinished proposal');
+    await button(p, 'Save').last().focus();
+    await button(p, 'Save').last().click();
+    await p.reload();
+    await expect(p.getByRole('heading', { name: 'Studio' })).toBeVisible();
+    await expect(action('Unsave').first()).toBeVisible();
+    await expect(action('Unpin').first()).toBeVisible();
+    await expect(p.getByTestId('message-composer-input')).toHaveValue('Unfinished proposal');
+    await p.getByText('Manage workspace', { exact: true }).click();
+    await button(p, 'Manage members').click();
+    await button(p, 'Remove').click();
+    await button(p, 'Apply membership changes').click();
+    await expect(p.getByRole('dialog')).toBeHidden({ timeout: 40000 });
+    await p.getByTestId('message-composer-input').fill('After removal');
+    await button(p, 'Send message').click();
+    await expect(p.getByText('After removal', { exact: true }).first()).toBeVisible();
+    await expect(b.getByText('After removal', { exact: true })).toHaveCount(0);
+    await p.setViewportSize({ width: 390, height: 844 });
+    await expect(p.getByTestId('message-composer-input')).toBeVisible();
+    expect(member.browserErrors).toEqual([]);
+    expect(owner.browserErrors).toEqual([]);
+  } finally {
+    await disposeUsers(owner, member);
+  }
+});
+test('tasks, search and an encrypted attachment round trip', async ({ browser }) => {
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceFiles);
+  const p = user.page;
+  try {
+    await create(p, 'workspace', 'Delivery');
+    await button(p, '＋ Task').click();
+    await p.getByRole('textbox', { name: 'Task', exact: true }).fill('Review budget');
+    await button(p, 'Post task').click();
+    await expect(p.getByText('Task · Open · Review budget', { exact: true }).first()).toBeVisible();
+    await button(p, 'Tasks').first().click();
+    await button(p, 'Mark done').click();
+    await expect(button(p, 'Reopen')).toBeVisible();
+    await button(p, 'Close dialog').click();
+    await p.locator('.ws .tools').getByText('Search', { exact: true }).click();
+    await p.getByPlaceholder('Search downloaded messages').fill('budget');
+    await p.getByRole('dialog').getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(p.getByRole('dialog')).toContainText('Task · Done · Review budget');
+    await button(p, 'Close dialog').click();
+    const server = 'https://images.example.org';
+    await p.evaluate(async (url) => {
+      const { useNostrStore } = await import('/src/stores/nostrStore.svelte.ts');
+      await useNostrStore().saveBlossomServerUrl(url);
+    }, server);
+    let cipher = Buffer.alloc(0);
+    await p.route(server + '/**', async (route) => {
+      const req = route.request();
+      if (req.method() === 'PUT') {
+        cipher = req.postDataBuffer()!;
+        await route.fulfill({
+          status: 201,
+          json: {
+            url: server + '/file',
+            type: 'application/octet-stream',
+            sha256: req.headers()['x-sha-256'],
+            size: cipher.length,
+          },
+        });
+      } else await route.fulfill({ body: cipher });
+    });
+    await button(p, 'Encrypted file').click();
+    await p.getByLabel('File', { exact: true }).setInputFiles({
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('secret budget'),
+    });
+    await button(p, 'Encrypt and send').click();
+    const download = p.getByRole('button', { name: /Download encrypted file · notes/ });
+    await expect(download).toBeVisible();
+    expect(cipher.includes('secret budget')).toBe(false);
+    const ready = p.waitForEvent('download');
+    await download.click();
+    const file = await ready;
+    expect(file.suggestedFilename()).toBe('notes.txt');
+    expect(await (await import('node:fs/promises')).readFile(await file.path(), 'utf8')).toBe(
+      'secret budget',
+    );
+    expect(user.browserErrors).toEqual([]);
+  } finally {
+    await disposeUsers(user);
+  }
+});
+test('Slack history remains local and can be reopened from an encrypted export', async ({
+  browser,
+}) => {
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.workspaceArchive);
+  const p = user.page;
+  try {
+    await create(p, 'workspace', 'History');
+    await p.locator('.ws.rail').getByRole('button', { name: 'More', exact: true }).click();
+    await button(p, 'Archive').click();
+    await p.getByLabel('Or select JSON files').setInputFiles({
+      name: '2025.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          {
+            type: 'message',
+            ts: '1700000000.25',
+            username: 'Former colleague',
+            text: 'Imported decision',
+          },
+        ]),
+      ),
+    });
+    await expect(p.getByRole('dialog')).toContainText('Imported decision');
+    await p.getByLabel('Backup password', { exact: false }).fill('temporary test passphrase');
+    const download = p.waitForEvent('download');
+    await button(p, 'Download encrypted backup').click();
+    const path = await (await download).path();
+    await button(p, 'Close dialog').click();
+    await p.locator('.team-title button').first().click();
+    await p.getByLabel('Workspace', { exact: true }).selectOption('');
+    await button(p, 'Open workspace backup').click();
+    await p.getByLabel('Backup password', { exact: false }).fill('temporary test passphrase');
+    await p.getByLabel('Open encrypted backup').setInputFiles(path);
+    await expect(p.getByRole('dialog')).toContainText('Former colleague');
+    await expect(p.getByRole('dialog')).toContainText('Imported decision');
+    await button(p, 'Close dialog').click();
+    await expect(p.getByText('Imported decision')).toHaveCount(0);
+    expect(user.browserErrors).toEqual([]);
+  } finally {
+    await disposeUsers(user);
+  }
+});

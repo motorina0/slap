@@ -1,0 +1,213 @@
+.ws {
+  color: var(--nc-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ws.rail,
+.ws.form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px;
+}
+.ws.rail {
+  padding: 8px 13px 24px;
+}
+.ws.form {
+  width: 100%;
+  box-sizing: border-box;
+  max-height: 72dvh;
+  overflow: auto;
+}
+.ws h2,
+.ws h3,
+.ws p {
+  margin: 5px 0;
+}
+.ws h3 {
+  font-size: 0.88rem;
+  margin-top: 17px;
+  opacity: 0.8;
+}
+.ws button,
+.ws select,
+.ws input:not([type='checkbox']),
+.ws textarea {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 19%, transparent);
+  border-radius: 8px;
+  min-width: 0;
+}
+.ws select option {
+  color: var(--nc-text);
+  background: var(--nc-bg, #fff);
+}
+.ws label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.92rem;
+}
+.ws label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.ws textarea {
+  min-height: 74px;
+}
+.ws button {
+  cursor: pointer;
+  text-align: left;
+}
+.ws button:hover,
+.ws .chosen {
+  background: color-mix(in srgb, #9674e8 20%, transparent);
+  border-radius: 8px;
+}
+.ws button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ws button.primary {
+  background: #5941ad;
+  color: white;
+  text-align: center;
+  font-weight: 600;
+}
+.ws .line,
+.ws .tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ws .tools {
+  flex-wrap: wrap;
+}
+.ws .line button {
+  border: 0;
+}
+.ws .grow {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws.rail .grow strong {
+  float: right;
+}
+.ws [role='alert'] {
+  color: #cb4848;
+}
+.ws .result {
+  display: grid;
+  gap: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ws small {
+  opacity: 0.8;
+}
+.ws.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+.ws.bar button {
+  padding: 5px 8px;
+}
+.ws.rail {
+  gap: 4px;
+  padding: 14px;
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, #8265c4 10%, transparent),
+    transparent 44%
+  );
+  min-height: 100%;
+}
+.ws.rail nav {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px;
+}
+.ws.rail nav button {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  background: #524077;
+  color: white;
+  text-align: center;
+  font-weight: 650;
+}
+.ws.rail nav .current {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+.ws.rail h2 {
+  margin-top: 14px;
+  font-size: 1.3rem;
+  letter-spacing: -0.025em;
+}
+.ws.rail summary {
+  cursor: pointer;
+  padding: 9px 0;
+  font-size: 0.9rem;
+}
+.ws.rail .management {
+  display: grid;
+}
+.ws.rail button {
+  border: 0;
+  min-height: 36px;
+}
+.ws.rail .tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 8px 0;
+  border-block: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.ws.rail .tools button {
+  font-size: 0.9rem;
+}
+.ws.rail .chosen {
+  box-shadow: inset 3px 0 #9875ea;
+  font-weight: 600;
+}
+.ws.rail .grow strong {
+  background: #6345ad;
+  color: white;
+  border-radius: 12px;
+  padding: 1px 7px;
+  font-size: 0.8rem;
+}
+.ws.bar {
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+@media (max-width: 767px) {
+  .ws.rail button,
+  .ws.bar button {
+    min-height: 42px;
+  }
+  .ws.form .line {
+    flex-wrap: wrap;
+  }
+}
+.ws.rail.landing {
+  min-height: 0;
+  border-bottom: 1px solid var(--nc-border);
+}
+.ws.bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ws.bar button {
+  flex-shrink: 0;
+}

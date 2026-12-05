@@ -1,0 +1,355 @@
+import type { Chat } from '#src/types/chat.ts';
+import type NostrClient from '#src/lib/nostr/client.ts';
+import {
+  ClientEvent,
+  NostrPrivateKeySigner,
+  NostrRelaySet,
+  type NostrSigner,
+} from '#src/lib/nostr/client.ts';
+import { resolveCurrentGroupChatEpochEntryValue } from './valueUtils.ts';
+import type { GroupIdentitySecretContent } from './types.ts';
+
+export type Access = 'workspace' | 'internal' | 'private' | 'shared';
+export interface Directory {
+  id: string;
+  name: string;
+  about: string;
+  owner: string;
+  access: Access;
+  channels: string[];
+  members: string[];
+  writers: string[];
+  teams: Record<string, string[]>;
+  pins: string[];
+  relays: string[];
+}
+export interface Personal {
+  pending?: { before: Directory[]; after: Directory[] };
+  favorites: string[];
+  categories: Record<string, string>;
+  saved: string[];
+  drafts: Record<string, string>;
+  quiet: boolean;
+  status: 'online' | 'away' | 'busy' | 'hidden';
+}
+export const emptyPersonal = (): Personal => ({
+  favorites: [],
+  categories: {},
+  saved: [],
+  drafts: {},
+  quiet: false,
+  status: 'hidden',
+});
+export const isKey = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+const keys = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every(isKey) && new Set(v).size === v.length;
+const record = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === 'string');
+export function directory(value: unknown, id: string): Directory {
+  const d = value as Directory;
+  if (
+    !d ||
+    d.id !== id ||
+    !isKey(id) ||
+    !isKey(d.owner) ||
+    typeof d.name !== 'string' ||
+    !d.name.trim() ||
+    typeof d.about !== 'string' ||
+    !['workspace', 'internal', 'private', 'shared'].includes(d.access) ||
+    !keys(d.members) ||
+    !d.members.includes(d.owner) ||
+    !keys(d.channels) ||
+    !keys(d.writers) ||
+    !keys(d.pins) ||
+    !record(d.teams) ||
+    !Object.values(d.teams).every(keys) ||
+    !strings(d.relays) ||
+    !d.relays.every((url) => /^wss?:\/\//.test(url))
+  )
+    throw new Error('Invalid workspace directory.');
+  return d;
+}
+export function personal(value: unknown): Personal {
+  const p = value as Personal;
+  if (
+    !p ||
+    !keys(p.favorites) ||
+    !strings(p.saved) ||
+    typeof p.quiet !== 'boolean' ||
+    !['online', 'away', 'busy', 'hidden'].includes(p.status) ||
+    ![p.categories, p.drafts].every(
+      (dict) =>
+        record(dict) && Object.entries(dict).every(([k, v]) => isKey(k) && typeof v === 'string'),
+    )
+  )
+    throw new Error('Invalid workspace preferences.');
+  if (p.pending) {
+    const { before, after } = p.pending;
+    if (
+      !Array.isArray(before) ||
+      !Array.isArray(after) ||
+      before.length !== after.length ||
+      !before.length
+    )
+      throw new Error('Invalid membership update.');
+    for (const d of [...before, ...after]) directory(d, d.id);
+  }
+  return p;
+}
+export function canPost(room: Directory, author: string) {
+  return !room.writers.length || author === room.owner || room.writers.includes(author);
+}
+export function desiredMembers(room: Directory, before: string[], after: string[]) {
+  if (room.access === 'shared') return room.members;
+  if (room.access === 'private')
+    return room.members.filter((k) => !before.includes(k) || after.includes(k));
+  return after;
+}
+export function expandMentions(
+  text: string,
+  workspace: Directory,
+  room: Directory,
+  online: string[],
+  encode: (key: string) => string,
+) {
+  return text.replace(/(^|\s)@([\w-]+)(?![\w-])/g, (original, prefix, name) => {
+    const targets =
+      name === 'channel'
+        ? room.members
+        : name === 'here'
+          ? online
+          : Object.hasOwn(workspace.teams, name)
+            ? workspace.teams[name]
+            : undefined;
+    if (!targets) return original;
+    const mentions = targets.filter((key) => room.members.includes(key)).map(encode);
+    return prefix + '@' + name + (mentions.length ? ' ' + mentions.join(' ') : '');
+  });
+}
+const DIRECTORY = 'anagram-workspace-v1';
+const PERSONAL = 'anagram-workspace-personal-v1';
+const SIGNAL = 20078;
+export interface Presence {
+  group: string;
+  author: string;
+  status: string;
+  typing: boolean;
+  time: number;
+}
+type Dependencies = {
+  client: NostrClient;
+  account: () => string | null;
+  signer: () => Promise<NostrSigner>;
+  decrypt: (value: string) => Promise<string | null>;
+  relays: () => string[];
+  current: (id: string) => Promise<GroupIdentitySecretContent>;
+};
+export function workspaceTransport(deps: Dependencies) {
+  const { client } = deps;
+  const versions = new Map<string, { time: number; id: string }>();
+  const address = (event: ClientEvent) => event.pubkey + ':' + event.tagValue('d');
+  function remember(event: ClientEvent) {
+    const old = versions.get(address(event));
+    if (
+      old &&
+      (old.time > event.created_at || (old.time === event.created_at && old.id < event.id))
+    )
+      return false;
+    versions.set(address(event), { time: event.created_at, id: event.id });
+    return true;
+  }
+  function check(account: string) {
+    if (!account || deps.account() !== account) throw new Error('Account changed.');
+  }
+  async function identity(account: string) {
+    check(account);
+    const signer = await deps.signer();
+    if ((await signer.user()).pubkey !== account) throw new Error('Account changed.');
+    return signer;
+  }
+  const relaySet = () => NostrRelaySet.fromRelayUrls(deps.relays(), client);
+  async function epoch(chat: Chat) {
+    const entry = resolveCurrentGroupChatEpochEntryValue(chat);
+    if (!entry) throw new Error('Accept the current group invitation first.');
+    const key = await deps.decrypt(entry.epoch_private_key_encrypted);
+    if (!key) throw new Error('Unable to open this group key.');
+    const signer = new NostrPrivateKeySigner(key, client);
+    if ((await signer.user()).pubkey !== entry.epoch_public_key)
+      throw new Error('Group key mismatch.');
+    return signer;
+  }
+  async function write(
+    account: string,
+    signer: NostrSigner,
+    recipient: string,
+    label: string,
+    value: unknown,
+  ) {
+    const author = (await signer.user()).pubkey;
+    const old = versions.get(author + ':' + label);
+    const event = new ClientEvent(client, {
+      kind: 30078,
+      created_at: Math.max(Math.floor(Date.now() / 1000), (old?.time ?? 0) + 1),
+      tags: [['d', label]],
+      content: await signer.encrypt(
+        client.getUser({ pubkey: recipient }),
+        JSON.stringify({ label, recipient, value }),
+        'nip44',
+      ),
+    });
+    await event.sign(signer);
+    check(account);
+    await event.publish(relaySet());
+    check(account);
+    remember(event);
+  }
+  async function saveDirectory(account: string, room: Directory, creating = false) {
+    if (
+      creating &&
+      (await client.fetchEvent(
+        { kinds: [30078], authors: [room.id], '#d': [DIRECTORY], limit: 1 },
+        {},
+        relaySet(),
+      ))
+    )
+      throw new Error(
+        'This group already has a directory. Load its latest invitation before linking it.',
+      );
+    directory(room, room.id);
+    const secret = await deps.current(room.id);
+    const signer = new NostrPrivateKeySigner(secret.group_privkey, client);
+    const members = secret.recovery_state?.members ?? [];
+    if (
+      room.owner !== account ||
+      !secret.epoch_privkey ||
+      (await signer.user()).pubkey !== room.id ||
+      members.length !== room.members.length ||
+      members.some((k) => !room.members.includes(k))
+    )
+      throw new Error('Refresh the group membership before saving.');
+    const recipient = await new NostrPrivateKeySigner(secret.epoch_privkey, client).user();
+    await write(account, signer, recipient.pubkey, DIRECTORY, room);
+  }
+  async function savePersonal(account: string, p: Personal) {
+    await write(account, await identity(account), account, PERSONAL, personal(p));
+  }
+  function watch(
+    account: string,
+    chats: Chat[],
+    onRoom: (room: Directory) => void,
+    onPersonal: (p: Personal) => void,
+    onError: (error: Error) => void,
+    onUnavailable: (id: string) => void,
+  ) {
+    const groups = new Map(chats.filter((c) => c.type === 'group').map((c) => [c.publicKey, c]));
+    let live = true;
+    async function receive(event: ClientEvent) {
+      const label = event.tagValue('d');
+      if (!event.verifySignature() || event.kind !== 30078 || !live) return;
+      const chat = groups.get(event.pubkey);
+      if (label === PERSONAL ? event.pubkey !== account : label !== DIRECTORY || !chat) return;
+      const signer = label === PERSONAL ? await identity(account) : await epoch(chat!);
+      let payload;
+      try {
+        payload = JSON.parse(await signer.decrypt(event.author, event.content, 'nip44'));
+      } catch (error) {
+        if (label === DIRECTORY && live && deps.account() === account && remember(event))
+          onUnavailable(event.pubkey);
+        if (label === PERSONAL) throw error;
+        return;
+      }
+      if (
+        payload.label !== label ||
+        payload.recipient !== (await signer.user()).pubkey ||
+        !live ||
+        deps.account() !== account
+      )
+        return;
+      if (label === PERSONAL) {
+        const p = personal(payload.value);
+        if (remember(event)) onPersonal(p);
+      } else {
+        const d = directory(payload.value, event.pubkey);
+        if (d.members.includes(account) && remember(event)) onRoom(d);
+      }
+    }
+    const filters = [{ kinds: [30078], authors: [account], '#d': [PERSONAL] }];
+    const ids = [...groups.keys()];
+    for (let i = 0; i < ids.length; i += 100)
+      filters.push({ kinds: [30078], authors: ids.slice(i, i + 100), '#d': [DIRECTORY] });
+    const sub = client.subscribe(
+      filters,
+      {
+        onEvent: (event) =>
+          void receive(event).catch(() => {
+            if (live)
+              onError(
+                new Error('A workspace update could not be opened. Check current invitations.'),
+              );
+          }),
+      },
+      relaySet(),
+    );
+    return () => {
+      live = false;
+      sub.stop();
+    };
+  }
+  // The outer ephemeral event uses the epoch identity. Verify the individual
+  // signature inside it before displaying presence or expanding @here.
+  async function presence(account: string, chat: Chat, onSignal: (p: Presence) => void) {
+    const group = chat.publicKey;
+    const key = await epoch(chat);
+    const recipient = await key.user();
+    check(account);
+    let live = true;
+    async function receive(event: ClientEvent) {
+      if (event.kind !== SIGNAL || event.pubkey !== recipient.pubkey || !event.verifySignature())
+        return;
+      const { id, pubkey, kind, tags, content, created_at, sig } = JSON.parse(
+        await key.decrypt(recipient, event.content, 'nip44'),
+      );
+      const inner = new ClientEvent(client, { id, pubkey, kind, tags, content, created_at, sig });
+      if (
+        !live ||
+        deps.account() !== account ||
+        inner.kind !== SIGNAL ||
+        inner.tagValue('h') !== group ||
+        !inner.verifySignature() ||
+        Math.abs(Date.now() / 1000 - inner.created_at) > 50
+      )
+        return;
+      const { status, typing } = JSON.parse(inner.content);
+      if (!['online', 'away', 'busy', 'hidden'].includes(status) || typeof typing !== 'boolean')
+        return;
+      onSignal({ group, author: inner.pubkey, status, typing, time: inner.created_at * 1000 });
+    }
+    const sub = client.subscribe(
+      { kinds: [SIGNAL], authors: [recipient.pubkey] },
+      { onEvent: (event) => void receive(event).catch(() => {}) },
+      relaySet(),
+    );
+    return {
+      close() {
+        live = false;
+        sub.stop();
+      },
+      async send(status: string, typing: boolean) {
+        const event = new ClientEvent(client, {
+          kind: SIGNAL,
+          tags: [['h', group]],
+          content: JSON.stringify({ status, typing }),
+        });
+        await event.sign(await identity(account));
+        const envelope = new ClientEvent(client, {
+          kind: SIGNAL,
+          content: await key.encrypt(recipient, JSON.stringify(event.rawEvent()), 'nip44'),
+        });
+        await envelope.sign(key);
+        check(account);
+        if (live) await envelope.publish(relaySet());
+      },
+    };
+  }
+  return { watch, saveDirectory, savePersonal, presence };
+}

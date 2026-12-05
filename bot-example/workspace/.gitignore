@@ -1,0 +1,4 @@
+data/
+.env
+rules.json
+node_modules/
