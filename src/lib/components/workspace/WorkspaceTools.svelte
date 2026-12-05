@@ -20,6 +20,8 @@
     threadId,
     recentSearches,
     savePreferences,
+    saveDraft,
+    flushPreferences,
     saveRoom,
     toggle,
     signals,
@@ -48,6 +50,8 @@
   import type { Chat, Message } from '#src/types/chat.ts';
   import Archive from './WorkspaceArchive.svelte';
   import Automations from './Automations.svelte';
+  import ChannelNotes from './ChannelNotes.svelte';
+  import MessageReminder from './MessageReminder.svelte';
   export let showReplies = false;
   export let items: Message[];
   export let room: Directory | undefined;
@@ -63,9 +67,9 @@
     results: MessageRow[] = [],
     filter = blankFilter(),
     task = '',
+    checklist = '',
     assignee = '',
     due = '',
-    reply = '',
     file: File | undefined;
   let controller = new AbortController();
   let bookmarkTitle = '',
@@ -97,7 +101,6 @@
     channelOnly = false;
     error = '';
     results = [];
-    reply = '';
     bookmarkTitle = bookmarkLink = '';
     file =
       $panel === 'Share encrypted file' && $attachment?.id === fileChat
@@ -120,7 +123,6 @@
     if (currentThread) {
       controller.abort();
       results = [];
-      reply = '';
     }
   }
   $: threadKey =
@@ -156,7 +158,7 @@
       const rows =
         $panel === 'Thread' && conversation
           ? await readThread(conversation, $threadId)
-          : await searchHistory(conversations, filter, $preferences.saved, signal, me, following);
+          : await searchHistory(conversations, filter, $preferences, signal, me);
       if (!signal.aborted) {
         results = rows;
         const query = filter.query.trim();
@@ -207,15 +209,17 @@
   async function respond(row: MessageRow) {
     const message = asMessage(row, me);
     const context = currentThread,
-      draft = reply;
+      root = row.event_id,
+      draft = root && $preferences.threadDrafts?.[root];
     if (
-      !reply.trim() ||
+      !root ||
+      !draft?.trim() ||
       me !== accountKey() ||
       conversation?.id !== row.chat_public_key ||
       !allowReply
     )
       return;
-    const sent = await messages.sendMessage(row.chat_public_key, reply, {
+    const sent = await messages.sendMessage(row.chat_public_key, draft, {
       messageId: message.id,
       eventId: message.eventId,
       text: preview(message.text),
@@ -225,8 +229,9 @@
       sentAt: message.sentAt,
     });
     if (!sent) throw new Error('Your reply was not sent. Try again.');
+    if (me !== accountKey()) return;
+    if ($preferences.threadDrafts?.[root] === draft) saveDraft(root, '', 'threadDrafts');
     if (currentThread !== context) return;
-    if (reply === draft) reply = '';
     await search();
   }
   async function editBookmarks(remove?: string) {
@@ -253,12 +258,35 @@
       panel.set('Thread');
     }
   }
-  async function taskChange(row: MessageRow) {
-    const text = row.message.replace(
-      /^Task · (Open|Done) · /,
-      (_, status) => 'Task · ' + (status === 'Done' ? 'Open' : 'Done') + ' · ',
-    );
-    await messages.editMessage(row.chat_public_key, String(row.id), text);
+  async function taskChange(row: MessageRow, line?: number) {
+    const latest = await chatDataService.getMessageById(row.id);
+    const channel = $rooms[row.chat_public_key];
+    if (
+      me !== accountKey() ||
+      !channel ||
+      !canPost(channel, me) ||
+      !latest ||
+      latest.meta.deleted ||
+      latest.author_public_key !== me ||
+      latest.chat_public_key !== channel.id ||
+      latest.message !== row.message
+    ) {
+      await search();
+      throw new Error('The task changed. Review it before editing.');
+    }
+    const lines = latest.message.split('\n');
+    if (line === undefined)
+      lines[0] = lines[0].replace(
+        /^Task · (Open|Done) · /,
+        (_, status) => 'Task · ' + (status === 'Done' ? 'Open' : 'Done') + ' · ',
+      );
+    else
+      lines[line] = lines[line].replace(/^- \[([ x])\] /, (_, mark) =>
+        mark === 'x' ? '- [ ] ' : '- [x] ',
+      );
+    const text = lines.join('\n');
+    const updated = await messages.editMessage(channel.id, String(row.id), text);
+    if (!updated || updated.text !== text) throw new Error('Your task changes were not saved.');
     await search();
   }
 </script>
@@ -272,6 +300,7 @@
     <button onclick={() => channelPanel('Files & links')}><Icon name="files" />Files & links</button
     >
     <button onclick={() => channelPanel('Tasks')}><Icon name="check" />Tasks</button>
+    <button onclick={() => panel.set('Notes')}><Icon name="compose" />Notes</button>
     <button onclick={() => panel.set('Bookmarks')}><Icon name="bookmark" />Bookmarks</button>
     {#if canPost(room, me)}<button
         title="New task"
@@ -300,6 +329,7 @@
             <Avatar name={authorName(key)} publicKey={key} size={32} />{authorName(key)}
             {key === room.owner ? '· Owner' : ''}
           </div>{/each}
+      {:else if $panel === 'Notes' && room}{#key room.id}<ChannelNotes {room} />{/key}
       {:else if $panel === 'Bookmarks' && room}
         {#each room.bookmarks ?? [] as entry}
           <div class="line">
@@ -349,6 +379,10 @@
               >{/each}</select
           ></label
         >
+        <label
+          >Checklist (one item per line)<textarea bind:value={checklist} maxlength="4000"
+          ></textarea></label
+        >
         <label>Due date<input type="date" bind:value={due} /></label>
         <button
           class="primary"
@@ -361,11 +395,16 @@
                   'Task · Open · ' + task,
                   assignee ? 'nostr:' + nostr.encodeNpub(assignee) : '',
                   due ? 'Due ' + due : '',
+                  ...checklist
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter(Boolean)
+                    .map((line) => '- [ ] ' + line),
                 ]
                   .filter(Boolean)
                   .join('\n'),
               );
-              task = '';
+              task = checklist = '';
               due = '';
               assignee = '';
               panel.set('');
@@ -388,6 +427,16 @@
                   {#each ['Mention', 'Reply', 'Following', 'Reaction', 'Direct message'] as kind}<option
                       >{kind}</option
                     >{/each}
+                </select></label
+              >
+            {:else if $panel === 'Saved'}
+              <label
+                >Show saved items<select
+                  bind:value={filter.activity}
+                  onchange={() => void search()}
+                >
+                  <option value="">All saved items</option><option value="Due">Reminders due</option
+                  ><option value="Upcoming">Upcoming reminders</option>
                 </select></label
               >
             {:else if $panel === 'Threads'}
@@ -500,7 +549,20 @@
               >
               <span>{preview(row.message).slice(0, 4000)}</span></button
             >
-          {/if}{#if $panel === 'Tasks' && row.author_public_key === me && canPost($rooms[row.chat_public_key], me)}
+          {/if}{#if $panel === 'Saved'}{#key row.id}<MessageReminder
+                {row}
+                onchange={() => void search()}
+              />{/key}{/if}{#if $panel === 'Tasks' && row.author_public_key === me && canPost($rooms[row.chat_public_key], me)}
+            {#each row.message.split('\n') as line, index}
+              {#if /^- \[[ x]\] /.test(line)}<label
+                  ><input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={line.startsWith('- [x] ')}
+                    onchange={() => run(() => taskChange(row, index))}
+                  />{line.slice(6)}</label
+                >{/if}
+            {/each}
             <button onclick={() => run(() => taskChange(row))}
               >{row.message.startsWith('Task · Open') ? 'Mark done' : 'Reopen'}</button
             >
@@ -510,11 +572,15 @@
               replies to you, reactions to your messages and workspace DMs appear here.{:else if $panel === 'Search' && !filter.query}Search
               messages and files downloaded on this device.{:else}No matching messages loaded.{/if}
           </p>{/each}
-        {#if $panel === 'Thread' && results.length && allowReply}
+        {#if $panel === 'Thread' && results[0]?.event_id && allowReply}
+          {@const root = results[0].event_id}
+          {@const reply = $preferences.threadDrafts?.[root] ?? ''}
           <div class="reply-box">
             <textarea
               placeholder="Reply in thread"
-              bind:value={reply}
+              value={reply}
+              oninput={(e) => saveDraft(root, e.currentTarget.value, 'threadDrafts')}
+              onblur={() => void flushPreferences().catch((e) => workspaceNotice.set(String(e)))}
               onkeydown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && reply.trim()) {
                   e.preventDefault();

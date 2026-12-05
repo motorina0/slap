@@ -45,3 +45,9 @@ The [gallery](docs/screenshots/README.md) contains 18 captures. It includes the 
 ## Browser and native checks
 
 The related browser suite exercised authentication, reconnects, clipboard attachments, layouts and themes. Four failures came from a Linux-only paste shortcut or a stale Anagram label. The corrected cases passed on macOS, including simulated iOS keyboard and safe-area behavior. The macOS Rust check and unsigned debug binary build passed with the installed stable toolchain and locked dependencies. The prescribed Nix shell on this Mac cannot load its Linux WebKitGTK dependency. Signed packages, native UI operation, hardware media devices and mobile push delivery remain unverified.
+
+## Membership, reminders and channel alerts
+
+Concurrent local directory changes are guarded. Retrying group membership changes preserves newer notes, topics, pins and other directory fields, and checks for incompatible roster changes before publishing. Archive operations verify their account and team again after asynchronous reads. Onboarding offers bulk review of delivered group invitations linked by the accepted workspace directory.
+
+Channel notes, author-edited task checklists, per-thread drafts, saved-message reminders and channel alert rules use the existing encrypted formats. Availability and quiet mode remain separate from incoming calls. The web and Android message paths honor mention-only and muted channels. Only the opaque channel identifiers and delivery rules are mirrored locally for startup notifications. Eight workspace and screenshot browser scenarios passed, including rotation after removal, archived history, bulk invitations, encrypted files, reminder persistence and applying alerts across a team. All 1,567 unit cases passed at the notification milestone. Three Android JVM tests passed for direct and relay-hinted profile mentions.

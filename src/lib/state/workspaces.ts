@@ -1,4 +1,5 @@
-import { get, writable } from 'svelte/store';
+import { installChannelNotifications, resetChannelNotifications } from '#src/utils/workspaceNotifications.ts';
+import { derived, get, writable } from 'svelte/store';
 import { useNostrStore } from '#src/stores/nostrStore.svelte.ts';
 import { useChatStore } from '#src/stores/chatStore.svelte.ts';
 import { useRelayStore } from '#src/stores/relayStore.ts';
@@ -25,6 +26,26 @@ export const attachment = writable<{ id: string; file: File } | undefined>();
 export const panel = writable('');
 export const threadId = writable('');
 export const recentSearches = writable<string[]>([]);
+export const dueReminders = derived(
+  [rooms, activeSpace, preferences],
+  ([all, id, personal], set: (count: number) => void) => {
+    const space = all[id];
+    const reachable = new Set(space ? [id, ...space.channels, ...space.members] : []);
+    const times = Object.entries(personal.reminders ?? {})
+      .filter(([event, r]) => personal.saved.includes(event) && reachable.has(r.chat))
+      .map(([, r]) => Date.parse(r.at));
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      const now = Date.now();
+      set(times.filter((time) => time <= now).length);
+      const next = times.reduce((min, time) => (time > now ? Math.min(min, time) : min), Infinity);
+      if (Number.isFinite(next)) timer = setTimeout(update, Math.min(next - now, 2147483647));
+    }
+    update();
+    return () => clearTimeout(timer);
+  },
+  0,
+);
 export const enabled = writable(false);
 export const accountKey = () => useNostrStore().getLoggedInPublicKeyHex() ?? '';
 const storageKey = (account: string) => 'anagram.workspaces.' + account;
@@ -51,12 +72,15 @@ let dirty = false;
 let writing = Promise.resolve();
 function install(p: Personal) {
   preferences.set(p);
-  if (setQuiet(p.quiet)) void refreshAndroidRelayNotificationListener().catch(report);
+  const quietChanged = setQuiet(p.quiet);
+  const channelsChanged = installChannelNotifications(accountKey(), p.channelAlerts);
+  if (quietChanged || channelsChanged) void refreshAndroidRelayNotificationListener().catch(report);
 }
 function report(error: unknown) {
   workspaceNotice.set(error instanceof Error ? error.message : String(error));
 }
 export function startAccount(account: string) {
+  resetChannelNotifications();
   recentSearches.set([]);
   attachment.set(undefined);
   threadId.set('');
@@ -122,14 +146,14 @@ export function flushPreferences() {
   writing = operation.catch(report);
   return operation;
 }
-export function saveDraft(id: string, text: string) {
+export function saveDraft(id: string, text: string, field: 'drafts' | 'threadDrafts' = 'drafts') {
   if (!isKey(id)) return;
   const p = get(preferences);
-  if ((p.drafts[id] ?? '') === text) return;
-  const drafts = { ...p.drafts };
+  if ((p[field]?.[id] ?? '') === text) return;
+  const drafts = { ...p[field] };
   if (text) drafts[id] = text;
   else delete drafts[id];
-  void savePreferences({ ...p, drafts }, 800);
+  void savePreferences({ ...p, [field]: drafts }, 800);
 }
 export const toggle = (list: string[], key: string) =>
   list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
@@ -145,11 +169,20 @@ export async function resolveKeys(input: string) {
 function same(a: string[], b: string[]) {
   return a.length === b.length && a.every((k) => b.includes(k));
 }
+const savingDirectories = new Set<string>();
 export async function saveRoom(room: Directory, creating = false) {
   const account = accountKey();
-  await useNostrStore().workspace.saveDirectory(account, room, creating);
-  if (account !== accountKey()) throw new Error('Account changed.');
-  rooms.update((all) => ({ ...all, [room.id]: room }));
+  const key = account + ':' + room.id;
+  if (savingDirectories.has(key))
+    throw new Error('Another change to this channel is still saving.');
+  savingDirectories.add(key);
+  try {
+    await useNostrStore().workspace.saveDirectory(account, room, creating);
+    if (account !== accountKey()) throw new Error('Account changed.');
+    rooms.update((all) => ({ ...all, [room.id]: room }));
+  } finally {
+    savingDirectories.delete(key);
+  }
 }
 export async function register(
   id: string,
@@ -206,6 +239,12 @@ export async function createRoom(
   return register(id, name.trim(), about, access, parent);
 }
 export async function attach(parent: Directory, room: Directory) {
+  const latest = get(rooms)[parent.id];
+  if (!latest || latest.owner !== accountKey())
+    throw new Error('Reopen the workspace before linking a channel.');
+  if (get(preferences).pending)
+    throw new Error('Finish the membership update before linking a channel.');
+  parent = latest;
   if (room.id === parent.id || room.access === 'workspace') throw new Error('Choose a channel.');
   if (parent.channels.includes(room.id)) return;
   if (
@@ -227,6 +266,21 @@ export interface MembershipPlan {
   before: Directory[];
   after: Directory[];
 }
+function withMembers(d: Directory, members: string[]) {
+  return {
+    ...d,
+    members,
+    writers: d.writers.length
+      ? [d.owner, ...d.writers.filter((k) => k !== d.owner && members.includes(k))]
+      : [],
+    teams: Object.fromEntries(
+      Object.entries(d.teams).map(([name, keys]) => [
+        name,
+        keys.filter((k) => members.includes(k)),
+      ]),
+    ),
+  };
+}
 export function membershipPlan(
   root: Directory,
   members: string[],
@@ -243,26 +297,18 @@ export function membershipPlan(
     const target = id === root.id ? next : desiredMembers(d, root.members, next);
     if (id !== root.id && same(target, d.members)) continue;
     before.push(d);
-    after.push({
-      ...d,
-      members: target,
-      writers: d.writers.length
-        ? [d.owner, ...d.writers.filter((k) => k !== d.owner && target.includes(k))]
-        : [],
-      teams: Object.fromEntries(
-        Object.entries(d.teams).map(([name, keys]) => [
-          name,
-          keys.filter((k) => target.includes(k)),
-        ]),
-      ),
-    });
+    after.push(withMembers(d, target));
   }
   return { before, after };
 }
 let updating = false;
 export async function changeMembers(root: Directory, members: string[]) {
   if (get(preferences).pending) throw new Error('Finish the pending membership update first.');
-  const pending = membershipPlan(root, members, get(rooms));
+  const all = get(rooms),
+    current = all[root.id];
+  if (!current || current.owner !== accountKey() || !same(current.members, root.members))
+    throw new Error('Membership changed. Reopen the member list before saving.');
+  const pending = membershipPlan(current, members, all);
   await savePreferences({ ...get(preferences), pending });
   await resumeMembers();
 }
@@ -280,6 +326,7 @@ export async function resumeMembers() {
       if (!room || room.owner !== account || old.id !== room.id || account !== accountKey())
         throw new Error('Invalid pending membership update.');
       const secret = await nostr.groupRecovery.current(room.id);
+      if (account !== accountKey()) throw new Error('Account changed.');
       const actual = secret.recovery_state!.members;
       if (!same(actual, old.members) && !same(actual, room.members))
         throw new Error('Membership changed on another device. Review the group before retrying.');
@@ -291,7 +338,16 @@ export async function resumeMembers() {
       );
       if (result.failedMemberPubkeys.length)
         throw new Error('Some invitations were not delivered. Retry membership sync.');
-      await saveRoom(room);
+      if (account !== accountKey()) throw new Error('Account changed.');
+      const current = get(rooms)[room.id] ?? old;
+      if (
+        current.owner !== account ||
+        (!same(current.members, old.members) && !same(current.members, room.members))
+      )
+        throw new Error(
+          'The channel roster changed. Review the current membership before retrying.',
+        );
+      await saveRoom(withMembers(current, room.members));
       await savePreferences({
         ...get(preferences),
         pending: after.length > 1 ? { before: before.slice(1), after: after.slice(1) } : undefined,

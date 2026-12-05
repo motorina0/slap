@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
+  import type { ChannelNotificationMode } from '#src/utils/workspaceNotifications.ts';
   import Avatar from '../Avatar.svelte';
   export let dmOnly = false;
   export function invite() {
@@ -38,6 +39,8 @@
 
   import WorkspaceArchive from './WorkspaceArchive.svelte';
   import type { Chat } from '#src/types/chat.ts';
+  import { useChatStore } from '#src/stores/chatStore.svelte.ts';
+  import { GROUP_INVITE_REQUEST_TYPE } from '#src/stores/nostr/constants.ts';
   import { useRelayStore } from '#src/stores/relayStore.ts';
   import { useNostrStore } from '#src/stores/nostrStore.svelte.ts';
   import {
@@ -66,6 +69,7 @@
   import ModalFrame from '../ModalFrame.svelte';
   import './workspace.css';
   export let chats: Chat[];
+  export let requests: Chat[];
   export let selected = '';
   export let query = '';
   export let onopen: (chat: Chat) => Promise<void>;
@@ -90,12 +94,19 @@
     error = '',
     busy = false;
   let access: Access = 'internal';
+  let alertMode: ChannelNotificationMode = 'all';
   let target: Directory | undefined;
   let picked: string[] = [];
   let personQuery = '';
   $: spaces = Object.values($rooms).filter((r) => r.access === 'workspace');
   $: space = $rooms[$activeSpace];
   $: chatById = new Map(chats.map((c) => [c.publicKey, c]));
+  $: channelInvitations = requests.filter(
+    (c) =>
+      c.type === 'group' &&
+      c.meta.request_type === GROUP_INVITE_REQUEST_TYPE &&
+      space?.channels.includes(c.publicKey),
+  );
   $: channels = space ? [space.id, ...space.channels].map((id) => $rooms[id]).filter(Boolean) : [];
   const displayName = (key: string) =>
     chats.find((c) => c.publicKey === key)?.name || authorName(key);
@@ -140,6 +151,7 @@
     removed = [];
     writers = room?.writers.map(nostr.encodeNpub).join('\n') ?? '';
     servers = room?.relays.join('\n') ?? '';
+    alertMode = room ? ($preferences.channelAlerts?.[room.id] ?? 'all') : 'all';
     category = room ? ($preferences.categories[room.id] ?? '') : '';
   }
   async function run(fn: () => Promise<unknown>) {
@@ -156,6 +168,28 @@
       busy = false;
     }
   }
+  async function acceptChannels(workspace: string, selected: string[]) {
+    const store = useChatStore();
+    for (const id of selected) {
+      if (
+        accountKey() !== me ||
+        $activeSpace !== workspace ||
+        !$rooms[workspace]?.members.includes(me)
+      )
+        throw new Error('Reopen the workspace to review its invitations.');
+      if (!$rooms[workspace].channels.includes(id)) continue;
+      const request = store.requestChats.find(
+        (c) =>
+          c.publicKey === id &&
+          c.type === 'group' &&
+          c.meta.request_type === GROUP_INVITE_REQUEST_TYPE,
+      );
+      if (request) await store.acceptChat(request.id);
+    }
+    await store.reload();
+    if (accountKey() === me && store.requestChats.some((c) => selected.includes(c.publicKey)))
+      throw new Error('Some invitations are still pending. Review them and try again.');
+  }
   async function chooseChannel(room: Directory) {
     const chat = chatById.get(room.id);
     if (chat) await onopen(chat);
@@ -171,11 +205,20 @@
     const chat = chatById.get(room.id);
     if (chat) await onopen(chat);
   }
+  function alertRules(ids: string[]) {
+    const rules = { ...$preferences.channelAlerts };
+    for (const id of ids) {
+      if (alertMode === 'all') delete rules[id];
+      else rules[id] = alertMode;
+    }
+    return rules;
+  }
   async function settings() {
     if (!target) return;
     await savePreferences({
       ...$preferences,
       categories: { ...$preferences.categories, [target.id]: category.trim() },
+      channelAlerts: alertRules([target.id]),
     });
     if (target.owner !== me) return;
     const keys = await resolveKeys(writers);
@@ -295,6 +338,16 @@
     >{/if}
   {#if space}
     <h2 class="sr-team">{space.name}</h2>
+    {#if channelInvitations.length}
+      <button
+        onclick={() => {
+          show('Channel invitations', space);
+          picked = channelInvitations.map((c) => c.publicKey);
+        }}
+      >
+        <Icon name="invite" />Review channel invitations ({channelInvitations.length})
+      </button>
+    {/if}
     {#if !dmOnly}
       <div class="tools">
         {#each ['Threads', 'Mentions', 'Saved', 'Tasks', 'Search'] as view}
@@ -401,6 +454,19 @@
     <div class="ws form">
       {#if error}<p role="alert">{error}</p>{/if}
       {#if dialog === 'Switch workspace'}{@render switchList()}
+      {:else if dialog === 'Channel invitations' && target}
+        <p>Choose the channels you want to join in {target.name}.</p>
+        {#each channelInvitations as c (c.id)}
+          <label class="invite-choice"
+            ><input type="checkbox" bind:group={picked} value={c.publicKey} />{c.name}</label
+          >
+        {/each}
+        <button
+          class="primary"
+          disabled={busy || !picked.length}
+          onclick={() => run(() => acceptChannels(target!.id, [...picked]))}
+          >Join selected channels</button
+        >
       {:else if dialog === 'Join a workspace'}
         <p>
           Send your address to a teammate. When they invite you, open Invitations and requests and
@@ -630,8 +696,25 @@
             )}
           >{$preferences.favorites.includes(id) ? 'Remove favorite' : 'Add to favorites'}</button
         >
-        {#if chatById.has(id)}<button onclick={() => run(() => onnotify(chatById.get(id)!))}
-            >{chatById.get(id)?.meta.notifications_enabled === false ? 'Enable' : 'Disable'} channel notifications</button
+        <label
+          >Channel alerts<select bind:value={alertMode}>
+            <option value="all">All messages</option><option value="mentions"
+              >Only mentions of me</option
+            ><option value="muted">Mute messages</option>
+          </select></label
+        >
+        {#if target.access === 'workspace'}<button
+            onclick={() =>
+              run(() =>
+                savePreferences({
+                  ...$preferences,
+                  channelAlerts: alertRules([id, ...$rooms[id].channels]),
+                }),
+              )}>Apply alerts to all current workspace channels</button
+          >{/if}
+        {#if chatById.get(id)?.meta.notifications_enabled === false}<button
+            onclick={() => run(() => onnotify(chatById.get(id)!))}
+            >Enable channel alerts on this device</button
           >{/if}
         {#if target.owner === me}
           {#if target.access !== 'internal'}<button onclick={() => show('Members', target)}

@@ -56,6 +56,7 @@
     preferences,
     signals,
     workspaceNotice,
+    dueReminders,
     selectSpace,
     startAccount,
     observe,
@@ -1562,7 +1563,7 @@
         class:current={currentDestination === link.name}
         aria-current={currentDestination === link.name ? 'page' : undefined}
         onclick={() => goToDestination(link.name)}>
-        <Icon name={link.icon} /><span>{link.name}</span>
+        <Icon name={link.icon} /><span>{link.name}{#if link.name === 'Later' && $dueReminders} <strong class="due-count" aria-label={$dueReminders + ($dueReminders === 1 ? ' reminder due' : ' reminders due')}>{$dueReminders}</strong>{/if}</span>
       </button>
     {/if}
   {/each}
@@ -1762,6 +1763,7 @@
         {#if section === 'chats' && $workspaceEnabled}
           <WorkspaceSidebar
             bind:this={workspaceSidebar}
+            requests={$state.requests}
             {dmOnly}
             chats={$state.chats}
             selected={$state.selected?.id ?? ''}

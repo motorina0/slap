@@ -1,5 +1,18 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { directory, desiredMembers, expandMentions, canPost } from '#src/stores/nostr/workspace.ts';
+import {
+  directory,
+  desiredMembers,
+  expandMentions,
+  canPost,
+  visibleAuthor,
+  personal,
+  emptyPersonal,
+} from '#src/stores/nostr/workspace.ts';
+import {
+  channelNotificationMode,
+  installChannelNotifications,
+  resetChannelNotifications,
+} from '#src/utils/workspaceNotifications.ts';
 import { slackRows, openBackup, sealBackup } from '#src/services/workspaceHistory.ts';
 import { shareFile, readFile } from '#src/services/workspaceFiles.ts';
 import { uploadBlossomBlob, sha256HexFromBlob } from '#src/services/blossomUploadService.ts';
@@ -28,6 +41,40 @@ const room = directory(
   c,
 );
 describe('Workspace boundaries', () => {
+  it('retains the timeline of an archived channel and accepts older directories without notes', () => {
+    expect(directory(room, c).notes).toBeUndefined();
+    const archived = directory({ ...room, archived: true, notes: 'Friday review' }, c);
+    expect(canPost(archived, a)).toBe(false);
+    expect(visibleAuthor(archived, a)).toBe(true);
+    expect(visibleAuthor(archived, b)).toBe(false);
+  });
+  it('reads legacy preferences and validates new reminder and follow entries', () => {
+    expect(personal(emptyPersonal()).reminders).toBeUndefined();
+    const reminder = { chat: c, at: '2026-12-10T12:00:00Z' };
+    expect(
+      personal({ ...emptyPersonal(), followed: [a], saved: [a], reminders: { [a]: reminder } })
+        .reminders?.[a],
+    ).toEqual(reminder);
+    expect(() =>
+      personal({ ...emptyPersonal(), reminders: { [a]: { ...reminder, at: 'tomorrow' } } }),
+    ).toThrow();
+  });
+  it('isolates cached alert rules by account and reloads them after a session change', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key),
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    });
+    resetChannelNotifications();
+    installChannelNotifications(a, { [c]: 'mentions' });
+    expect(channelNotificationMode(b, c)).toBe('all');
+    expect(channelNotificationMode(a, c)).toBe('mentions');
+    values.clear();
+    resetChannelNotifications();
+    expect(channelNotificationMode(a, c)).toBe('all');
+    expect(() => personal({ ...emptyPersonal(), channelAlerts: { [c]: 'sometimes' } })).toThrow();
+  });
   it('keeps private channels restricted and shared membership independent', () => {
     expect(desiredMembers(room, [a, b], [a, c])).toEqual([a, c]);
     expect(desiredMembers({ ...room, access: 'private' }, [a, b], [a, c])).toEqual([a]);

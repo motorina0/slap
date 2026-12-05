@@ -44,12 +44,23 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
     await expect(action('Unpin')).toBeVisible();
     await action('Thread').click();
     await p.getByPlaceholder('Reply in thread').fill('Ready tomorrow');
+    await button(p, 'Close dialog').click();
+    await expect
+      .poll(() =>
+        p.evaluate(async () => {
+          const { flushPreferences } = await import('/src/lib/state/workspaces.ts');
+          await flushPreferences();
+          return true;
+        }),
+      )
+      .toBe(true);
+    await p.reload();
+    await action('Thread').focus();
+    await action('Thread').click();
+    await expect(p.getByPlaceholder('Reply in thread')).toHaveValue('Ready tomorrow');
     await button(p, 'Reply in thread').click();
     await expect(p.getByRole('dialog')).toContainText('Ready tomorrow');
     await button(p, 'Close dialog').click();
-    await openRequests(b, { publicKey: channel });
-    await acceptFirstRequest(b, { publicKey: channel });
-    await expect(b.getByText('Review mockups', { exact: true }).first()).toBeVisible();
     await openRequests(b, { publicKey: root });
     await acceptFirstRequest(b, { publicKey: root });
 
@@ -58,6 +69,10 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
       timeout: 25000,
     });
     await b.getByLabel('Workspace', { exact: true }).selectOption(root);
+    await b.getByRole('button', { name: /Review channel invitations/ }).click();
+    await expect(b.getByRole('dialog').getByRole('checkbox')).toHaveCount(1);
+    await button(b, 'Join selected channels').click();
+    await expect(b.getByRole('dialog')).toBeHidden();
     await b.locator('.ws.rail .grow').filter({ hasText: 'design' }).click();
     await expect(button(b, 'Manage members')).toHaveCount(0);
     await button(b, '1 reply').click();
@@ -75,11 +90,20 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
     await expect(action('Unsave').first()).toBeVisible();
     await expect(action('Unpin').first()).toBeVisible();
     await expect(p.getByTestId('message-composer-input')).toHaveValue('Unfinished proposal');
+    const channelEpoch = () =>
+      p.evaluate(async (id) => {
+        const { useChatStore } = await import('/src/stores/chatStore.svelte.ts');
+        return useChatStore().chats.find((c) => c.id === id)?.meta.current_epoch_public_key;
+      }, channel);
+    const previousEpoch = await channelEpoch();
+    expect(previousEpoch).toMatch(/^[a-f0-9]{64}$/);
     await p.getByText('Manage workspace', { exact: true }).click();
     await button(p, 'Manage members').click();
     await button(p, 'Remove').click();
     await button(p, 'Apply membership changes').click();
     await expect(p.getByRole('dialog')).toBeHidden({ timeout: 40000 });
+    await expect.poll(channelEpoch).toMatch(/^[a-f0-9]{64}$/);
+    await expect.poll(channelEpoch).not.toBe(previousEpoch);
     await p.getByTestId('message-composer-input').fill('After removal');
     await button(p, 'Send message').click();
     await expect(p.getByText('After removal', { exact: true }).first()).toBeVisible();
@@ -280,6 +304,7 @@ test('channel topic, shared bookmarks and archived history survive reload', asyn
     await button(p, 'Send message').click();
     await p.getByLabel('Settings for catalogue').click();
     await p.getByLabel('Topic', { exact: true }).fill('Collection reviews');
+    await p.getByLabel('Channel alerts').selectOption('mentions');
     await button(p, 'Save settings').click();
     await expect(p.getByRole('dialog')).toBeHidden();
     await expect(p.getByText('Collection reviews', { exact: true }).first()).toBeVisible();
@@ -290,6 +315,7 @@ test('channel topic, shared bookmarks and archived history survive reload', asyn
     await expect(button(p, 'Style guide')).toBeVisible();
     await button(p, 'Close dialog').click();
     await p.getByLabel('Settings for catalogue').click();
+    await expect(p.getByLabel('Channel alerts')).toHaveValue('mentions');
     await button(p, 'Archive channel').click();
     await button(p, 'Confirm archive').click();
     await expect(p.getByRole('dialog')).toBeHidden();
@@ -309,5 +335,51 @@ test('channel topic, shared bookmarks and archived history survive reload', asyn
     expect(owner.browserErrors).toEqual([]);
   } finally {
     await disposeUsers(owner);
+  }
+});
+
+test('channel notes, task checklist and personal reminder persist across reloads', async ({
+  browser,
+}) => {
+  const user = await bootstrapUser(browser, TEST_ACCOUNTS.planningTeam);
+  const p = user.page;
+  try {
+    await createWorkspaceRoom(p, 'workspace', 'Planning team');
+    await button(p, 'Notes').click();
+    await button(p, 'Add notes').click();
+    await p.getByLabel('Channel notes').fill('Review new releases on Fridays.');
+    await button(p, 'Save notes').click();
+    await expect(p.getByText('Review new releases on Fridays.', { exact: true })).toBeVisible();
+    await button(p, 'Close dialog').click();
+    await button(p, '＋ Task').click();
+    await p.getByLabel('Task', { exact: true }).fill('Prepare release review');
+    await p.getByLabel('Checklist (one item per line)').fill('Gather feedback\nWrite summary');
+    await button(p, 'Post task').click();
+    await button(p, 'Tasks').first().click();
+    await p.getByRole('checkbox', { name: 'Gather feedback' }).check();
+    await expect(p.getByRole('dialog')).toContainText('- [x] Gather feedback');
+    await button(p, 'Close dialog').click();
+    const task = p.locator('article.message-row').filter({ hasText: 'Prepare release review' });
+    await task.hover();
+    await task.getByRole('button', { name: 'Save', exact: true }).click();
+    const nav = p.getByRole('navigation', { name: 'Workspace shortcuts' });
+    await nav.getByRole('button', { name: 'Later' }).click();
+    await button(p, 'Remind me').click();
+    await p.getByLabel('Remind me at').fill('2025-01-15T12:00');
+    await button(p, 'Set reminder').click();
+    await expect(nav.getByLabel('1 reminder due')).toBeVisible();
+    await p.reload();
+    await expect(nav.getByLabel('1 reminder due')).toBeVisible();
+    await nav.getByRole('button', { name: /Later/ }).click();
+    await p.getByLabel('Show saved items').selectOption('Due');
+    await expect(button(p, 'Clear reminder')).toBeVisible();
+    await button(p, 'Clear reminder').click();
+    await expect(p.getByRole('dialog')).not.toContainText('Prepare release review');
+    await button(p, 'Close dialog').click();
+    await button(p, 'Notes').click();
+    await expect(p.getByRole('dialog')).toContainText('Review new releases on Fridays.');
+    expect(user.browserErrors).toEqual([]);
+  } finally {
+    await disposeUsers(user);
   }
 });

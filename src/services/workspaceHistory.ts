@@ -1,6 +1,6 @@
 import { mediaTypeForName } from './workspaceFiles.ts';
 import { chatDataService, type MessageRow } from './chatDataService.ts';
-import { visibleAuthor, type Directory } from '#src/stores/nostr/workspace.ts';
+import { visibleAuthor, type Directory, type Personal } from '#src/stores/nostr/workspace.ts';
 import type { Message, MessageMetadata } from '#src/types/chat.ts';
 import { rememberAccountDatabase } from '#src/utils/indexedDbStorage.ts';
 import { getPublicProfile } from '#src/lib/state/publicProfiles.ts';
@@ -110,11 +110,12 @@ export function activityLabel(row: MessageRow, me: string, dm: boolean, followed
 export async function searchHistory(
   channels: SearchConversation[],
   f: Filter,
-  saved: string[],
+  personal: Pick<Personal, 'saved' | 'followed' | 'reminders'>,
   signal: AbortSignal,
   me: string,
-  followed: string[] = [],
 ) {
+  const { saved, followed = [], reminders = {} } = personal;
+  const now = Date.now();
   const result: MessageRow[] = [];
   const time = (row: MessageRow) =>
     f.view === 'Activity' ? activityTime(row, me) : row.created_at;
@@ -146,7 +147,13 @@ export async function searchHistory(
           const watching = eventIds(row).some((id) => followed.includes(id));
           if (f.activity === 'Following' ? !watching : !watching && !meta.reply) continue;
         }
-        if (f.view === 'Saved' && !eventIds(row).some((key) => saved.includes(key))) continue;
+        if (f.view === 'Saved') {
+          const key = eventIds(row).find((id) => saved.includes(id));
+          if (!key) continue;
+          const at = reminders[key] && Date.parse(reminders[key].at);
+          if (f.activity === 'Due' && (at === undefined || at > now)) continue;
+          if (f.activity === 'Upcoming' && (at === undefined || at <= now)) continue;
+        }
         if (
           f.view === 'Pins' &&
           (room.access === 'dm' || !eventIds(row).some((key) => room.pins.includes(key)))

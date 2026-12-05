@@ -1,3 +1,4 @@
+import type { ChannelNotificationRules } from '#src/utils/workspaceNotifications.ts';
 import type { Chat } from '#src/types/chat.ts';
 import { cacheWorkspaceEvent, readWorkspaceCache } from '#src/services/workspaceCache.ts';
 import type NostrClient from '#src/lib/nostr/client.ts';
@@ -24,6 +25,7 @@ export interface Directory {
   pins: string[];
   relays: string[];
   topic?: string;
+  notes?: string;
   archived?: boolean;
   bookmarks?: { title: string; url: string }[];
 }
@@ -33,7 +35,10 @@ export interface Personal {
   categories: Record<string, string>;
   saved: string[];
   followed?: string[];
+  channelAlerts?: ChannelNotificationRules;
+  reminders?: Record<string, { chat: string; at: string }>;
   drafts: Record<string, string>;
+  threadDrafts?: Record<string, string>;
   quiet: boolean;
   status: 'online' | 'away' | 'busy' | 'hidden';
 }
@@ -76,6 +81,7 @@ export function directory(value: unknown, id: string): Directory {
     !Object.values(d.teams).every(keys) ||
     !strings(d.relays) ||
     (d.topic !== undefined && typeof d.topic !== 'string') ||
+    (d.notes !== undefined && (typeof d.notes !== 'string' || d.notes.length > 4000)) ||
     (d.archived !== undefined &&
       (typeof d.archived !== 'boolean' || (d.archived && d.access === 'workspace'))) ||
     (d.bookmarks !== undefined &&
@@ -101,9 +107,24 @@ export function personal(value: unknown): Personal {
     !keys(p.favorites) ||
     !strings(p.saved) ||
     (p.followed !== undefined && !keys(p.followed)) ||
+    (p.channelAlerts !== undefined &&
+      (!record(p.channelAlerts) ||
+        !Object.entries(p.channelAlerts).every(
+          ([id, mode]) => isKey(id) && ['mentions', 'muted'].includes(mode),
+        ))) ||
+    (p.reminders !== undefined &&
+      (!record(p.reminders) ||
+        !Object.entries(p.reminders).every(
+          ([id, r]) =>
+            isKey(id) &&
+            r &&
+            isKey(r.chat) &&
+            typeof r.at === 'string' &&
+            Number.isFinite(Date.parse(r.at)),
+        ))) ||
     typeof p.quiet !== 'boolean' ||
     !['online', 'away', 'busy', 'hidden'].includes(p.status) ||
-    ![p.categories, p.drafts].every(
+    ![p.categories, p.drafts, p.threadDrafts === undefined ? {} : p.threadDrafts].every(
       (dict) =>
         record(dict) && Object.entries(dict).every(([k, v]) => isKey(k) && typeof v === 'string'),
     )
@@ -236,7 +257,9 @@ export function workspaceTransport(deps: Dependencies) {
     await event.publish(relaySet());
     check(account);
     if (!remember(account, event))
-      throw new Error('A newer update arrived while saving. Review the current settings and try again.');
+      throw new Error(
+        'A newer update arrived while saving. Review the current settings and try again.',
+      );
   }
   async function saveDirectory(account: string, room: Directory, creating = false) {
     if (

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { readFile } from '#src/services/workspaceFiles.ts';
   import {
     fileInfo,
@@ -24,6 +25,17 @@
   let restoredSpace = '';
   const me = accountKey(),
     nostr = useNostrStore();
+  let mounted = true;
+  onDestroy(() => {
+    mounted = false;
+  });
+  function guard() {
+    const workspace = space;
+    return () => {
+      if (!mounted || !me || me !== accountKey() || workspace !== space)
+        throw new Error('The active workspace changed. Reopen the archive to continue.');
+    };
+  }
   let password = '',
     query = '',
     notice = '',
@@ -44,14 +56,21 @@
     }
   }
   async function search() {
-    results = await archive(me, space || restoredSpace, undefined, query);
+    const check = guard();
+    const rows = await archive(me, space || restoredSpace, undefined, query);
+    check();
+    results = rows;
   }
   async function save() {
+    const check = guard(),
+      withRecovery = includeKeys,
+      passphrase = password;
     const rows = await archive(me, space, undefined, '', Infinity),
       keys = [];
+    check();
     for (const room of channels) {
       for await (const batch of chatDataService.messageBatches(room.id)) {
-        if (accountKey() !== me) throw new Error('Account changed.');
+        check();
         for (const row of batch)
           if (!row.meta.deleted)
             rows.push({
@@ -62,8 +81,9 @@
               text: row.message,
             });
       }
-      if (includeKeys && room.owner === me) {
+      if (withRecovery && room.owner === me) {
         const secret = await nostr.groupRecovery.current(room.id);
+        check();
         keys.push(
           makeGroupRecoveryBackup(
             groupPhraseFromEntropy(secret.recovery_entropy!),
@@ -72,24 +92,26 @@
         );
       }
     }
-    download(
-      await sealBackup(
-        {
-          version: 1,
-          space,
-          channels,
-          rows: [...new Map(rows.map((r) => [r.id, r])).values()],
-          keys,
-        },
-        password,
-      ),
-      'workspace.anagram',
+    check();
+    const backup = await sealBackup(
+      {
+        version: 1,
+        space,
+        channels,
+        rows: [...new Map(rows.map((r) => [r.id, r])).values()],
+        keys,
+      },
+      passphrase,
     );
+    check();
+    download(backup, 'workspace.anagram');
     password = '';
     notice = 'Encrypted archive created.';
   }
   async function restore(file: File) {
+    const check = guard();
     const data = await openBackup(file, password);
+    check();
     if (
       data.version !== 1 ||
       !isKey(data.space) ||
@@ -103,20 +125,23 @@
     )
       throw new Error('Choose a backup of this workspace.');
     recovery = data.keys.map((key: unknown) => parseGroupRecoveryBackup(JSON.stringify(key)));
-    if (me !== accountKey()) throw new Error('Account changed.');
     restoredSpace = data.space;
     await archive(me, data.space, data.rows);
+    check();
     password = '';
     notice = 'Messages restored to the local archive.';
     await search();
   }
   async function importSlack(files: FileList) {
+    const check = guard();
     const inputs = [];
     for (const f of Array.from(files))
       if (f.name.endsWith('.json'))
         inputs.push({ path: f.webkitRelativePath || f.name, data: JSON.parse(await f.text()) });
     const rows = slackRows(inputs);
+    check();
     await archive(me, space, rows);
+    check();
     notice = rows.length + ' Slack messages imported on this device.';
     await search();
   }

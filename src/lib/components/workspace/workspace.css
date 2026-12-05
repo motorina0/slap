@@ -344,3 +344,11 @@
   width: 16px;
   height: 16px;
 }
+
+.slap .due-count {
+  padding: 1px 5px;
+  background: var(--paper);
+  color: var(--text);
+  border-radius: 12px;
+  font-size: 11px;
+}

@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from '../Icon.svelte';
+  import { shareOrigin } from '#src/utils/shareOrigin.ts';
+  const linkOrigin = shareOrigin();
   export let replyCount = 0;
   export let teamConversation = false;
   import type { Message } from '#src/types/chat.ts';
@@ -27,6 +29,17 @@
   $: pinned = room?.pins.find((k) => ids.includes(k));
   let busy = false,
     expanded = false;
+  async function changeSaved() {
+    const current = $preferences;
+    if (!saved) return savePreferences({ ...current, saved: [...current.saved, id] });
+    const reminders = { ...current.reminders };
+    for (const key of ids) delete reminders[key];
+    await savePreferences({
+      ...current,
+      saved: current.saved.filter((key) => !ids.includes(key)),
+      reminders,
+    });
+  }
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     busy = true;
@@ -65,22 +78,19 @@
         aria-label="Thread"
         title="Reply in thread"><Icon name="threads" /></button
       >
+      {#if linkOrigin}<button
+          disabled={busy}
+          aria-label="Copy message link"
+          title="Copy message link"
+          onclick={() =>
+            run(async () => {
+              await navigator.clipboard.writeText(linkOrigin + '/chats#message=' + id);
+              reportActionFeedback({ message: 'Message link copied.' });
+            })}><Icon name="link" /></button
+        >{/if}
       <button
         disabled={busy}
-        aria-label="Copy message link"
-        title="Copy message link"
-        onclick={() =>
-          run(async () => {
-            await navigator.clipboard.writeText(location.origin + '/chats#message=' + id);
-            reportActionFeedback({ message: 'Message link copied.' });
-          })}><Icon name="link" /></button
-      >
-      <button
-        disabled={busy}
-        onclick={() =>
-          run(() =>
-            savePreferences({ ...$preferences, saved: toggle($preferences.saved, saved || id) }),
-          )}
+        onclick={() => run(changeSaved)}
         aria-label={saved ? 'Unsave' : 'Save'}
         title={saved ? 'Remove from Later' : 'Save for later'}
         class:marked={!!saved}><Icon name="bookmark" /></button
