@@ -45,6 +45,7 @@
   export let showReplies = false;
   export let items: Message[];
   export let room: Directory | undefined;
+  export let fileChat = '';
   export let onjump: (row: MessageRow) => Promise<void>;
   export let onreply: (message: Message) => Promise<void>;
   const me = accountKey(),
@@ -74,7 +75,7 @@
     results = [];
     reply = '';
     file =
-      $panel === 'Share encrypted file' && $attachment?.id === room?.id
+      $panel === 'Share encrypted file' && $attachment?.id === fileChat
         ? $attachment?.file
         : undefined;
     if ($attachment) attachment.set(undefined);
@@ -145,12 +146,17 @@
     await send(target, calls.shareLink);
     panel.set('');
   }
-  async function upload(target: Directory, selected: File) {
+  async function upload(target: string, selected: File) {
+    if (!target || target !== fileChat || me !== accountKey()) throw new Error('Conversation changed.');
     const shared = await shareFile(selected, {
       serverUrl: nostr.getBlossomServerUrl(),
       signUploadAuthHeader: nostr.signBlossomUploadAuthHeader,
     });
-    await send(target, FILE_PREFIX + JSON.stringify(shared));
+    if (target !== fileChat || me !== accountKey() || get(panel) !== 'Share encrypted file')
+      throw new Error('Conversation changed. Choose the file again.');
+    if (room && !canPost(room, me)) throw new Error('Cannot post to this channel.');
+    if (!(await messages.sendMessage(target, FILE_PREFIX + JSON.stringify(shared))))
+      throw new Error('File was not sent.');
     panel.set('');
   }
   async function respond(row: MessageRow) {
@@ -233,7 +239,7 @@
         </p>
         <button onclick={() => run(() => huddle(room!, 'audio'))}>Start audio huddle</button>
         <button onclick={() => run(() => huddle(room!, 'video'))}>Start video huddle</button>
-      {:else if $panel === 'Share encrypted file' && room}
+      {:else if $panel === 'Share encrypted file' && fileChat}
         {#if file}<p>{file.name}</p>{/if}<input
           aria-label="File"
           type="file"
@@ -242,7 +248,7 @@
         <button
           class="primary"
           disabled={busy || !file}
-          onclick={() => run(() => upload(room!, file!))}>Encrypt and send</button
+          onclick={() => run(() => upload(fileChat, file!))}>Encrypt and send</button
         >
       {:else if $panel === 'New task' && room}
         <label>Task<input bind:value={task} /></label>

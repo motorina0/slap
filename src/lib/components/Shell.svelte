@@ -5,6 +5,9 @@
   let dmOnly = false;
   $: teamView = !!workspace && $workspaceEnabled && section === 'chats';
   $: channelName = workspaceRoom?.id === workspace?.id ? 'general' : workspaceRoom?.name;
+  $: workspaceDm = teamView && !publicLink && $state.selected?.type === 'user'
+    ? $state.selected.id : '';
+  $: fileChat = workspaceRoom?.id || workspaceDm;
   let showReplies = false;
   $: if (botCommandChatId) showReplies = false;
   $: replies = replyCounts(eligible);
@@ -290,13 +293,13 @@
     presence?.send();
   }
   let lastWorkspaceRoom = '';
-  $: if (lastWorkspaceRoom !== (workspaceRoom?.id ?? '')) {
+  $: if (lastWorkspaceRoom !== fileChat) {
     if (
       lastWorkspaceRoom &&
       ['Thread', 'Share encrypted file', 'New task', 'Huddle'].includes($workspacePanel)
     )
       workspacePanel.set('');
-    lastWorkspaceRoom = workspaceRoom?.id ?? '';
+    lastWorkspaceRoom = fileChat;
   }
   function workspaceShortcut(e: KeyboardEvent) {
     if (
@@ -1318,15 +1321,15 @@
   }
   function prepareUpload(file?: File) {
     if (!file || !$state.selected || busy) return;
-    if (workspaceRoom) {
-      attachment.set({ id: workspaceRoom.id, file });
+    if (fileChat) {
+      attachment.set({ id: fileChat, file });
       workspacePanel.set('Share encrypted file');
       return;
     }
-    if ($workspaceEnabled && $activeSpace && $state.selected.type === 'group') {
+    if ($workspaceEnabled && $activeSpace) {
       fail(
         new Error(
-          'Open a loaded workspace channel to encrypt this file, or switch to All chats for ordinary media uploads.',
+          'Wait for this workspace conversation to load before attaching a file.',
         ),
       );
       return;
@@ -1839,6 +1842,7 @@
           bind:showReplies
           items={$state.thread.items}
           room={publicLink ? undefined : workspaceRoom}
+          {fileChat}
           onjump={async (row) => {
             const chat = chats.chats.find((c) => c.id === row.chat_public_key);
             if (chat) {
@@ -2192,7 +2196,7 @@
             }}
           />
           <MessageComposer
-            team={!!workspaceRoom}
+            team={!!fileChat}
             placeholder={workspaceRoom ? 'Message #' + channelName : 'Write a message'}
             onshare={() => workspacePanel.set('Share encrypted file')}
             bind:draft

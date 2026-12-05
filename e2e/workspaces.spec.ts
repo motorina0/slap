@@ -1,3 +1,4 @@
+import { useTestFileServer } from './fixtures/workspace-files';
 import { test, expect, type Page } from '@playwright/test';
 import {
   bootstrapUser,
@@ -6,6 +7,7 @@ import {
   confirmGroupBackup,
   acceptFirstRequest,
   openRequests,
+  waitForNoThreadMessage,
 } from './parity/helpers';
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 async function create(p: Page, kind: string, name: string) {
@@ -89,7 +91,7 @@ test('workspace channels, membership, private thread, pins and encrypted prefere
     await p.getByTestId('message-composer-input').fill('After removal');
     await button(p, 'Send message').click();
     await expect(p.getByText('After removal', { exact: true }).first()).toBeVisible();
-    await expect(b.getByText('After removal', { exact: true })).toHaveCount(0);
+    await waitForNoThreadMessage(b, 'After removal', { chatId: channel });
     await p.setViewportSize({ width: 390, height: 844 });
     await expect(p.getByTestId('message-composer-input')).toBeVisible();
     expect(member.browserErrors).toEqual([]);
@@ -116,27 +118,7 @@ test('tasks, search and an encrypted attachment round trip', async ({ browser })
     await p.getByRole('dialog').getByRole('button', { name: 'Search', exact: true }).click();
     await expect(p.getByRole('dialog')).toContainText('Task · Done · Review budget');
     await button(p, 'Close dialog').click();
-    const server = 'https://images.example.org';
-    await p.evaluate(async (url) => {
-      const { useNostrStore } = await import('/src/stores/nostrStore.svelte.ts');
-      await useNostrStore().saveBlossomServerUrl(url);
-    }, server);
-    let cipher = Buffer.alloc(0);
-    await p.route(server + '/**', async (route) => {
-      const req = route.request();
-      if (req.method() === 'PUT') {
-        cipher = req.postDataBuffer()!;
-        await route.fulfill({
-          status: 201,
-          json: {
-            url: server + '/file',
-            type: 'application/octet-stream',
-            sha256: req.headers()['x-sha-256'],
-            size: cipher.length,
-          },
-        });
-      } else await route.fulfill({ body: cipher });
-    });
+    const blobs = await useTestFileServer(p);
     await button(p, 'Encrypted file').click();
     await p.getByLabel('File', { exact: true }).setInputFiles({
       name: 'notes.txt',
@@ -146,7 +128,8 @@ test('tasks, search and an encrypted attachment round trip', async ({ browser })
     await button(p, 'Encrypt and send').click();
     const download = p.getByRole('button', { name: /Download encrypted file · notes/ });
     await expect(download).toBeVisible();
-    expect(cipher.includes('secret budget')).toBe(false);
+    expect(blobs.size).toBe(1);
+    expect([...blobs.values()][0].includes('secret budget')).toBe(false);
     const ready = p.waitForEvent('download');
     await download.click();
     const file = await ready;
@@ -200,5 +183,40 @@ test('Slack history remains local and can be reopened from an encrypted export',
     expect(user.browserErrors).toEqual([]);
   } finally {
     await disposeUsers(user);
+  }
+});
+
+test('workspace DM attachment reaches the intended recipient encrypted', async ({ browser }) => {
+  const owner = await bootstrapUser(browser, TEST_ACCOUNTS.fileOwner);
+  const peer = await bootstrapUser(browser, TEST_ACCOUNTS.fileRecipient);
+  const p = owner.page, q = peer.page;
+  try {
+    await create(p, 'workspace', 'Book club');
+    await button(p, 'Invite people').click();
+    await p.getByRole('textbox', { name: 'Members', exact: true }).fill(peer.session.npub);
+    await button(p, 'Send invitations').click();
+    await expect(p.getByRole('dialog')).toBeHidden({ timeout: 40000 });
+    const root = p.url().split('/').pop()!;
+    await openRequests(q);
+    await acceptFirstRequest(q, { publicKey: root });
+    await p.locator('.person-row').filter({ hasNotText: '(you)' }).click();
+    await expect(p.getByTestId('chat-thread')).toHaveAttribute('data-chat-public-key', peer.session.publicKey);
+    const blobs = await useTestFileServer(p, q);
+    await button(p, 'Encrypted file').click();
+    await p.getByLabel('File', { exact: true }).setInputFiles({
+      name: 'reading-list.txt', mimeType: 'text/plain', buffer: Buffer.from('Meet by the library'),
+    });
+    await button(p, 'Encrypt and send').click();
+    await expect(p.getByRole('dialog')).toBeHidden();
+    expect(blobs.size).toBe(1);
+    expect([...blobs.values()][0].includes('Meet by the library')).toBe(false);
+    await openRequests(q);
+    await acceptFirstRequest(q, { publicKey: owner.session.publicKey });
+    const ready = q.waitForEvent('download');
+    await q.getByRole('button', { name: /Download encrypted file · reading-list/ }).click();
+    const file = await ready;
+    expect(await (await import('node:fs/promises')).readFile(await file.path(), 'utf8')).toBe('Meet by the library');
+  } finally {
+    await disposeUsers(owner, peer);
   }
 });

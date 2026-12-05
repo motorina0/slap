@@ -221,6 +221,7 @@
         type="button"
         class="icon-button add-file"
         aria-label="Encrypted file"
+        disabled={disabled || busy || attachDisabled}
         title="Attach an encrypted file"
         onclick={onshare}><Icon name="add" /></button
       >

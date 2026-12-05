@@ -17,3 +17,7 @@ The restored commit passed type checking, two bot checks and all four workspace/
 ## Node 24 verification
 
 The root and workspace bot use the patched ws 8.23.1 dependency. Fresh installation and type checking succeeded. All 1,560 baseline unit tests pass with a standalone SvelteKit sync and canonical temporary paths on macOS. Historical example bots retain their upstream lockfiles.
+
+## Private files
+
+Workspace DMs now use the same encrypt-before-upload envelope as channels for the composer, drop and paste paths. The selected conversation and identity are checked again after encryption/upload. Four workspace browser tests passed, including a download on a separate recipient identity and a post-removal refresh.

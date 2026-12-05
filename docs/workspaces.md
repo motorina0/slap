@@ -22,7 +22,7 @@ Recommended relays are opt-in. Members need overlapping reachable relays for dis
 - Channel settings include favorites, private categories, notifications, descriptions and recommended relays. Owners can pin multiple messages and restrict displayed announcement authors. Other clients can still publish and read those messages. Treat announcement filtering as a display preference.
 - Pause message notifications separately from calls. OS delivery still depends on the platform. Unread counts, formatting, code, reactions, message actions and bot keyboards reuse Anagram.
 - Use Huddle for an Iroh audio or video room. The invitation goes into the channel. Screen sharing uses existing call controls on supported devices. Anyone who receives a forwarded invitation can request access.
-- Use the plus button in a workspace composer to share an encrypted file. AES-GCM protects the contents before Blossom upload. The encrypted message carries the key and integrity information. Sharing that message grants access. Ordinary uploads outside workspace mode retain Anagram's original behavior.
+- Use the plus button in a workspace channel or direct message to share an encrypted file. AES-GCM protects the contents before Blossom upload. The encrypted message carries the key and integrity information. Sharing that message grants access. Ordinary uploads outside workspace mode retain Anagram's original behavior.
 - Post a task with an optional assignee and due date. Its author can mark it done or reopen it. Tasks are structured chat messages.
 
 ## Import, recovery and integrations
