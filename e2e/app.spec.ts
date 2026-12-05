@@ -95,7 +95,7 @@ test('mobile account creation keeps wrapped guidance above its buttons', async (
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Create Account', exact: true }).click();
-  const download = page.getByRole('button', { name: 'Download Account Secret', exact: true });
+  const download = page.getByRole('button', { name: 'Save recovery key', exact: true });
   await expect(download).toBeVisible();
   for (const viewport of [
     { width: 320, height: 640 },

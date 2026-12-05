@@ -437,20 +437,19 @@
   }
   .auth-card {
     border-radius: 20px;
-    border: 1px solid rgba(208, 220, 235, 0.82);
+    border: 1px solid var(--auth-line);
     overflow: hidden;
-    background: rgba(239, 246, 251, 0.9);
-    color: #182236;
+    background: var(--auth-paper);
+    color: var(--auth-text);
     box-shadow: 0 18px 40px rgba(17, 40, 76, 0.16);
-    backdrop-filter: blur(18px);
   }
   .auth-header {
     min-height: 128px;
     padding: 22px 22px 10px;
     display: flex;
     gap: 10px;
-    background: rgba(255, 255, 255, 0.82);
-    border-bottom: 1px solid rgba(208, 220, 235, 0.82);
+    background: var(--auth-paper);
+    border-bottom: 1px solid var(--auth-line);
   }
   .auth-header > div {
     min-width: 0;
@@ -471,11 +470,11 @@
   .auth-header .welcome-tagline {
     font-size: 16px;
     font-weight: 500;
-    color: #334155;
+    color: var(--auth-muted);
     opacity: 1;
   }
   .back {
-    color: #2563eb;
+    color: var(--auth-link);
     margin: -2px 0 0;
     width: 33.6px;
     height: 33.6px;
@@ -500,13 +499,17 @@
     justify-content: center;
   }
   .primary {
-    background: var(--q-primary);
+    background: var(--auth-primary);
     color: white;
   }
+  .auth-actions button:focus-visible, .back:focus-visible {
+    outline: 2px solid var(--auth-link);
+    outline-offset: 2px;
+  }
   .outline {
-    border: 1px solid rgba(37, 99, 235, 0.55);
+    border: 1px solid var(--auth-line);
     color: var(--q-primary);
-    background: rgba(255, 255, 255, 0.18);
+    background: var(--auth-paper);
   }
   label {
     display: block;
@@ -517,12 +520,12 @@
   textarea {
     width: 100%;
     margin: 8px 0 14px;
-    background: #fff;
-    color: #182236;
-    border: 1px solid #cbd5e1;
+    background: var(--auth-soft);
+    color: var(--auth-text);
+    border: 1px solid var(--auth-line);
   }
   .error {
-    color: #b42332;
+    color: var(--auth-error);
     margin: 0;
   }
   .pairing-qr {
@@ -550,10 +553,10 @@
     gap: 12px;
     min-height: 64px;
     padding: 14px 22px;
-    color: #64748b;
+    color: var(--auth-muted);
     font-size: 13px;
-    border-top: 1px solid rgba(208, 220, 235, 0.72);
-    background: rgba(255, 255, 255, 0.48);
+    border-top: 1px solid var(--auth-line);
+    background: var(--auth-soft);
   }
   .independence-note {
     white-space: pre-line;
@@ -572,7 +575,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    color: #2563eb;
+    color: var(--auth-link);
     font-weight: 700;
     text-decoration: none;
   }
@@ -588,8 +591,8 @@
     display: flex;
     border-radius: 14px;
     overflow: hidden;
-    background: rgba(255, 255, 255, 0.78);
-    color: #334155;
+    background: var(--auth-soft);
+    color: var(--auth-muted);
   }
   .remote-tabs button {
     flex: 1;
@@ -597,8 +600,8 @@
     border-bottom: 2px solid transparent;
   }
   .remote-tabs button[aria-selected='true'] {
-    color: #2563eb;
-    border-bottom-color: #2563eb;
+    color: var(--auth-link);
+    border-bottom-color: var(--auth-link);
   }
   .key-warning {
     display: flex;
@@ -629,7 +632,7 @@
     position: absolute;
     left: 12px;
     top: 9px;
-    color: #596579;
+    color: var(--auth-muted);
     font-size: 14px;
     pointer-events: none;
     transition: all 0.15s;
@@ -650,7 +653,7 @@
     opacity: 0.6;
   }
   .cancel {
-    color: #b42332;
+    color: var(--auth-error);
     padding: 12px;
   }
   .pairing-open {
@@ -681,7 +684,7 @@
     content: '';
     display: block;
     height: 100%;
-    background: #2563eb;
+    background: var(--auth-primary);
     animation: progress 2s linear forwards;
   }
   @keyframes progress {

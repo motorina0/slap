@@ -59,6 +59,29 @@ async function readableMenu(menu: Locator) {
   for (const item of await menu.getByRole('menuitem').all()) await readableText(item, menu);
 }
 
+test('workspace sign-in actions and recovery guidance have readable contrast in both themes', async ({ page }) => {
+  await page.goto('/');
+  const create = page.getByTestId('auth-create-account-button');
+  const useKey = page.getByTestId('auth-open-key-button');
+  await expect(create).toBeVisible();
+  for (const dark of [false, true]) {
+    await setTheme(page, dark);
+    await readableText(create, create);
+    await readableText(useKey, useKey);
+    await readableText(page.locator('.welcome-tagline'), page.locator('.auth-card'));
+    await useKey.click();
+    await readableText(page.locator('.key-warning'), page.locator('.key-warning'));
+    const back = page.getByRole('button', { name: 'Back', exact: true });
+    await back.click();
+    await create.click();
+    const recovery = page.getByRole('button', { name: 'Save recovery key', exact: true });
+    await expect(recovery).toBeVisible();
+    await readableText(recovery, recovery);
+    await readableText(page.locator('.auth-header p'), page.locator('.auth-header'));
+    await back.click();
+  }
+});
+
 test('selected chat and contact menus remain readable through every accent and mode change', async ({
   browser,
 }, info) => {

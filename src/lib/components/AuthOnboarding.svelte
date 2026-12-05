@@ -402,7 +402,7 @@
 <style>
   .relay-editor summary {
     cursor: pointer;
-    color: #64748b;
+    color: var(--auth-muted);
     font-size: 14px;
     padding: 6px 0;
   }
@@ -413,7 +413,7 @@
   .relay-spinner {
     width: 20px;
     height: 20px;
-    border: 2px solid #cbd5e1;
+    border: 2px solid var(--auth-line);
     border-top-color: var(--q-primary);
     border-radius: 50%;
     animation: spin 1s linear infinite;
@@ -454,7 +454,7 @@
   small {
     display: block;
     overflow-wrap: anywhere;
-    color: #64748b;
+    color: var(--auth-muted);
   }
   .profile p,
   .checking p {
@@ -463,7 +463,7 @@
   .spinner {
     width: 42px;
     height: 42px;
-    border: 3px solid #cbd5e1;
+    border: 3px solid var(--auth-line);
     border-top-color: var(--q-primary);
     border-radius: 50%;
     animation: spin 1s linear infinite;
@@ -488,7 +488,8 @@
   }
   button.primary {
     color: white;
-    background: var(--q-primary);
+    background: var(--auth-primary);
+    border-color: var(--auth-primary);
   }
   label {
     display: block;
@@ -499,9 +500,9 @@
     display: block;
     width: 100%;
     margin: 8px 0;
-    color: #182236;
-    background: rgba(255, 255, 255, 0.94);
-    border: 1px solid transparent;
+    color: var(--auth-text);
+    background: var(--auth-soft);
+    border: 1px solid var(--auth-line);
     border-radius: 12px;
   }
   .check,
@@ -513,7 +514,7 @@
   .banner {
     padding: 12px;
     border-radius: 8px;
-    background: rgba(37, 99, 235, 0.08);
+    background: var(--auth-soft);
     margin: 0;
   }
   form,
@@ -531,13 +532,13 @@
   .relay-list {
     max-height: 260px;
     overflow-y: auto;
-    background: rgba(248, 250, 252, 0.94);
-    border: 1px solid #cbd5e1;
+    background: var(--auth-soft);
+    border: 1px solid var(--auth-line);
     border-radius: 14px;
   }
   .relay {
     padding: 8px 12px;
-    border-bottom: 1px solid #cbd5e1;
+    border-bottom: 1px solid var(--auth-line);
   }
   .relay-form {
     position: relative;
@@ -558,11 +559,11 @@
     border: 0;
   }
   .error {
-    color: #b42332;
+    color: var(--auth-error);
   }
   button[data-testid='auth-onboarding-logout-button'] {
-    color: #c10015;
-    border-color: #c10015;
+    color: var(--auth-error);
+    border-color: var(--auth-error);
   }
   .save-spinner {
     display: inline-block;

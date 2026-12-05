@@ -15,7 +15,7 @@ test('registration downloads the secret without rendering it and continues throu
   await page.goto('/');
   await page.getByRole('button', { name: 'Create Account', exact: true }).click();
   await expect(page.getByRole('progressbar', { name: /Creating account/i })).toBeVisible();
-  const downloadButton = page.getByRole('button', { name: 'Download Account Secret', exact: true });
+  const downloadButton = page.getByRole('button', { name: 'Save recovery key', exact: true });
   await expect(downloadButton).toBeVisible();
   expect((await page.locator('body').innerText()).includes('nsec1')).toBe(false);
   const [download] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
@@ -59,14 +59,14 @@ for (const failure of ['unavailable', 'throws'] as const) {
     );
     await expect(page.getByRole('progressbar')).toHaveCount(0);
     await expect(
-      page.getByRole('button', { name: 'Download Account Secret', exact: true }),
+      page.getByRole('button', { name: 'Save recovery key', exact: true }),
     ).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Login Now', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('nsec'))).toBeNull();
     await page.evaluate(() => (window as any).__restoreTestRandomness());
     await page.getByTestId('auth-create-account-button').click();
     await expect(
-      page.getByRole('button', { name: 'Download Account Secret', exact: true }),
+      page.getByRole('button', { name: 'Save recovery key', exact: true }),
     ).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect(errors).toEqual([]);
