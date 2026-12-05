@@ -119,6 +119,17 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
     await p.getByLabel('Show activity').selectOption('Reaction');
     await expect(p.getByRole('dialog')).toContainText(kickoff);
     await shot('slap-activity');
+    await button(p, 'Mark results as read').click();
+    await expect(button(p, 'Mark activity as unread').first()).toBeVisible();
+    await p.reload();
+    await nav.getByRole('button', { name: 'Activity' }).click();
+    await p.getByLabel('Show activity').selectOption('Reaction');
+    await p.getByLabel('Unread only on this device').check();
+    await expect(p.getByText('No unread activity matches these filters.')).toBeVisible();
+    await p.getByLabel('Unread only on this device').uncheck();
+    await button(p, 'Mark activity as unread').first().click();
+    await p.getByLabel('Unread only on this device').check();
+    await expect(p.getByRole('dialog')).toContainText(kickoff);
     await button(p, 'Close dialog').click();
     await p.locator('.omnisearch').click();
     await p.getByPlaceholder('Search downloaded messages').fill('Usability');
@@ -174,7 +185,19 @@ test('Slap desktop and phone preview with local test accounts', async ({ browser
     await expect(q.locator('article.highlighted')).toContainText('Yes, I’ll send the highlights');
     await nav.getByRole('button', { name: 'Later' }).click();
     await expect(p.getByRole('dialog')).toContainText('Yes, I’ll send the highlights');
+    const summary = 'The interview summary is ready for the team.';
+    await q.getByTestId('message-composer-input').fill(summary);
+    await button(q, 'Send message').click();
+    await expect(q.getByText(summary, { exact: true }).first()).toBeVisible();
+    const unread = () => p.evaluate(async (peer) => {
+      const { useChatStore } = await import('/src/stores/chatStore.svelte.ts');
+      return useChatStore().inboxChats.find((chat) => chat.id === peer)?.unreadCount ?? 0;
+    }, b.session.publicKey);
+    await expect.poll(unread).toBeGreaterThan(0);
+    await expect(nav.getByRole('button', { name: 'Activity' })).toHaveAccessibleDescription(/unread direct messages or reactions/);
+    await p.bringToFront();
     await button(p, 'Close dialog').click();
+    await expect.poll(unread).toBe(0);
     await nav.getByRole('button', { name: 'Home', exact: true }).click();
     await p.locator('.ws.rail .grow').filter({ hasText: 'product-design' }).click();
     await p.setViewportSize({ width: 820, height: 1180 });

@@ -1,7 +1,7 @@
 import { savedFile, saveFiles } from './workspaceCache.ts';
 import { BLOSSOM_MEDIA_MAX_BYTES } from './blossomUploadService.ts';
 import { mediaTypeForName, decryptFile } from './workspaceFiles.ts';
-import { chatDataService, type MessageRow } from './chatDataService.ts';
+import { activityReactionIds, chatDataService, type MessageRow } from './chatDataService.ts';
 import { visibleAuthor, type Directory, type Personal } from '#src/stores/nostr/workspace.ts';
 import type { Message, MessageMetadata } from '#src/types/chat.ts';
 import { rememberAccountDatabase } from '#src/utils/indexedDbStorage.ts';
@@ -16,6 +16,7 @@ export interface Filter {
   channel: string;
   fileType: string;
   activity: string;
+  unreadActivity: boolean;
 }
 export const blankFilter = (): Filter => ({
   view: 'Search',
@@ -26,6 +27,7 @@ export const blankFilter = (): Filter => ({
   channel: '',
   fileType: '',
   activity: '',
+  unreadActivity: false,
 });
 export const authorName = (key: string) => getPublicProfile(key)?.name || key.slice(0, 12);
 export function eventIds(row: MessageRow) {
@@ -87,6 +89,16 @@ export function activityKinds(row: MessageRow, me: string, dm: boolean, followed
     ...(!incoming && meta.reactions?.some((r) => r.reactorPublicKey !== me) ? ['Reaction'] : []),
   ];
 }
+export function activityReadMarker(row: MessageRow, me: string) {
+  const reactions = row.author_public_key === me ? activityReactionIds(row.meta, me) : [];
+  return { account: me, reactions };
+}
+export function activityIsRead(row: MessageRow, me: string) {
+  const marker = row.activity_read;
+  if (marker?.account !== me) return false;
+  const seen = new Set(marker.reactions);
+  return activityReadMarker(row, me).reactions.every((id) => seen.has(id));
+}
 export function activityTime(row: MessageRow, me: string) {
   let latest = row.created_at;
   if (row.author_public_key === me)
@@ -136,6 +148,7 @@ export async function searchHistory(
         if (f.view === 'Activity') {
           const activity = activityKinds(row, me, room.access === 'dm', followed);
           if (!activity.length || (f.activity && !activity.includes(f.activity))) continue;
+          if (f.unreadActivity && activityIsRead(row, me)) continue;
         }
         if (
           f.view === 'Files & links' &&

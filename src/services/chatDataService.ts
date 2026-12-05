@@ -1,5 +1,5 @@
 import { mergeGroupEpochMetadata } from '#src/utils/groupEpochMetadata.ts';
-import type { ChatType } from '#src/types/chat.ts';
+import type { ChatType, MessageMetadata } from '#src/types/chat.ts';
 import { closeIndexedDbConnection, deleteIndexedDbDatabase } from '#src/utils/indexedDbStorage.ts';
 import { isIncomingUnreadMessageActivity } from '#src/utils/messageActivity.ts';
 import {
@@ -26,7 +26,19 @@ export interface ChatRow {
   meta: Record<string, unknown>;
 }
 
+export interface LocalActivityRead {
+  account: string;
+  reactions: string[];
+}
+
+export function activityReactionIds(meta: MessageMetadata, account: string) {
+  return (meta.reactions ?? [])
+    .filter((r) => r.reactorPublicKey !== account)
+    .map((r) => r.eventId || JSON.stringify([r.reactorPublicKey, r.emoji, r.createdAt]));
+}
+
 export interface MessageRow {
+  activity_read?: LocalActivityRead;
   id: number;
   chat_public_key: string;
   author_public_key: string;
@@ -113,6 +125,7 @@ interface ChatRecord {
 }
 
 interface MessageRecord {
+  activity_read?: LocalActivityRead;
   id: number;
   chat_public_key: string;
   author_public_key: string;
@@ -323,6 +336,7 @@ function toChatRow(record: ChatRecord): ChatRow {
 
 function toMessageRow(record: MessageRecord): MessageRow {
   return {
+    ...(record.activity_read ? { activity_read: record.activity_read } : {}),
     id: record.id,
     chat_public_key: record.chat_public_key,
     author_public_key: record.author_public_key,
@@ -1215,6 +1229,52 @@ class ChatDataService {
       console.error('Failed to create message row in IndexedDB.', error);
       return null;
     }
+  }
+
+  // Keep the device's Activity decisions outside message metadata and wire events.
+  // Read each current row inside this transaction to preserve concurrent edits and reactions.
+  async setActivityRead(
+    entries: {
+      row: Pick<MessageRow, 'id' | 'chat_public_key' | 'event_id'>;
+      marker?: LocalActivityRead;
+    }[],
+    stillCurrent: () => boolean,
+  ): Promise<void> {
+    const db = await this.getDatabase();
+    if (!stillCurrent()) throw new Error('The active workspace changed.');
+    const tx = db.transaction(MESSAGES_STORE, 'readwrite');
+    const done = waitForTransaction(tx);
+    const store = tx.objectStore(MESSAGES_STORE);
+    for (const { row, marker } of entries) {
+      const request = store.get(row.id);
+      request.onsuccess = () => {
+        if (!stillCurrent()) return tx.abort();
+        const current = request.result as MessageRecord | undefined;
+        if (
+          !current ||
+          current.chat_public_key !== row.chat_public_key ||
+          normalizeEventId(current.event_id) !== row.event_id ||
+          current.meta.deleted
+        ) {
+          return;
+        }
+        if (marker) {
+          const prior = current.activity_read;
+          const seen = new Set(marker.reactions);
+          if (prior?.account === marker.account) {
+            for (const id of prior.reactions) seen.add(id);
+          }
+          current.activity_read = {
+            account: marker.account,
+            reactions: activityReactionIds(current.meta, marker.account).filter((id) =>
+              seen.has(id),
+            ),
+          };
+        } else delete current.activity_read;
+        store.put(current);
+      };
+    }
+    await done;
   }
 
   async updateMessageMeta(

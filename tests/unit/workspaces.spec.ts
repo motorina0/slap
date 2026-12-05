@@ -13,7 +13,14 @@ import {
   installChannelNotifications,
   resetChannelNotifications,
 } from '#src/utils/workspaceNotifications.ts';
-import { slackRows, openBackup, sealBackup } from '#src/services/workspaceHistory.ts';
+import type { MessageRow } from '#src/services/chatDataService.ts';
+import {
+  activityIsRead,
+  activityReadMarker,
+  slackRows,
+  openBackup,
+  sealBackup,
+} from '#src/services/workspaceHistory.ts';
 import { shareFile, readFile } from '#src/services/workspaceFiles.ts';
 import { uploadBlossomBlob, sha256HexFromBlob } from '#src/services/blossomUploadService.ts';
 vi.mock('#src/services/blossomUploadService.ts', async (original) => ({
@@ -47,6 +54,25 @@ describe('Workspace boundaries', () => {
     expect(canPost(archived, a)).toBe(false);
     expect(visibleAuthor(archived, a)).toBe(true);
     expect(visibleAuthor(archived, b)).toBe(false);
+  });
+  it('keeps Activity decisions on the account and notices a new reaction in the same second', () => {
+    const row: MessageRow = {
+      id: 1,
+      chat_public_key: c,
+      author_public_key: a,
+      message: 'Design review',
+      created_at: '2026-01-01T10:00:00Z',
+      event_id: a,
+      meta: { reactions: [{ reactorPublicKey: b, emoji: '👍', eventId: b }] },
+    };
+    expect(activityIsRead(row, a)).toBe(false);
+    row.activity_read = activityReadMarker(row, a);
+    expect(activityIsRead(row, a)).toBe(true);
+    expect(activityIsRead(row, b)).toBe(false);
+    row.meta = { reactions: [{ reactorPublicKey: b, emoji: '👍', eventId: c }] };
+    expect(activityIsRead(row, a)).toBe(false);
+    row.meta = { reactions: [] };
+    expect(activityIsRead(row, a)).toBe(true);
   });
   it('reads legacy preferences and validates new reminder and follow entries', () => {
     expect(personal(emptyPersonal()).reminders).toBeUndefined();

@@ -45,6 +45,8 @@
     asMessage,
     activityLabel,
     activityTime,
+    activityIsRead,
+    activityReadMarker,
     type SearchConversation,
   } from '#src/services/workspaceHistory.ts';
   import type { Chat, Message } from '#src/types/chat.ts';
@@ -249,8 +251,24 @@
     await saveRoom({ ...current, bookmarks: [...links, { title: bookmarkTitle.trim(), url }] });
     bookmarkTitle = bookmarkLink = '';
   }
+  async function setActivityRead(rows: MessageRow[], read: boolean) {
+    const team = $activeSpace;
+    if (me !== accountKey() || !team || !rows.length) return;
+    await chatDataService.setActivityRead(
+      rows.map((row) => ({ row, marker: read ? activityReadMarker(row, me) : undefined })),
+      () => me === accountKey() && team === get(activeSpace),
+    );
+  }
+  async function changeActivity(rows: MessageRow[], read: boolean) {
+    await setActivityRead(rows, read);
+    if ($panel === 'Activity') await search();
+  }
   async function openResult(row: MessageRow) {
     const view = filter.view;
+    if (view === 'Activity') {
+      await setActivityRead([row], true);
+      if (me !== accountKey() || $panel !== view) return;
+    }
     panel.set('');
     await onjump(row);
     if (view === 'Threads' && row.event_id) {
@@ -429,6 +447,21 @@
                     >{/each}
                 </select></label
               >
+              <label
+                ><input
+                  type="checkbox"
+                  bind:checked={filter.unreadActivity}
+                  onchange={() => void search()}
+                />Unread only on this device</label
+              >
+              {#if results.some((row) => !activityIsRead(row, me))}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onclick={() => run(() => changeActivity(results, true))}
+                  >Mark results as read</button
+                >
+              {/if}
             {:else if $panel === 'Saved'}
               <label
                 >Show saved items<select
@@ -536,19 +569,34 @@
               </div>
             </article>
           {:else}
-            <button class="result" onclick={() => run(() => openResult(row))}
-              ><small
-                >{conversationLabel(row.chat_public_key)} · {new Date(
-                  $panel === 'Activity' ? activityTime(row, me) : row.created_at,
-                ).toLocaleDateString()}</small
+            <div class:activity-result={$panel === 'Activity'} class="workspace-result-row">
+              <button class="result" onclick={() => run(() => openResult(row))}
+                ><small
+                  >{conversationLabel(row.chat_public_key)} · {new Date(
+                    $panel === 'Activity' ? activityTime(row, me) : row.created_at,
+                  ).toLocaleDateString()}{#if $panel === 'Activity' && !activityIsRead(row, me)}
+                    · Unread{/if}</small
+                >
+                <strong
+                  >{$panel === 'Activity'
+                    ? activityLabel(row, me, !$rooms[row.chat_public_key], following)
+                    : authorName(row.author_public_key)}</strong
+                >
+                <span>{preview(row.message).slice(0, 4000)}</span></button
               >
-              <strong
-                >{$panel === 'Activity'
-                  ? activityLabel(row, me, !$rooms[row.chat_public_key], following)
-                  : authorName(row.author_public_key)}</strong
-              >
-              <span>{preview(row.message).slice(0, 4000)}</span></button
-            >
+              {#if $panel === 'Activity'}<button
+                  class="activity-read-action"
+                  disabled={busy}
+                  title={activityIsRead(row, me)
+                    ? 'Mark activity as unread'
+                    : 'Mark activity as read'}
+                  aria-label={activityIsRead(row, me)
+                    ? 'Mark activity as unread'
+                    : 'Mark activity as read'}
+                  onclick={() => run(() => changeActivity([row], !activityIsRead(row, me)))}
+                  ><Icon name={activityIsRead(row, me) ? 'unread' : 'check'} /></button
+                >{/if}
+            </div>
           {/if}{#if $panel === 'Saved'}{#key row.id}<MessageReminder
                 {row}
                 onchange={() => void search()}
@@ -568,7 +616,8 @@
             >
           {/if}
         {:else}<p class="workspace-empty">
-            {#if $panel === 'Saved'}Save a message using its bookmark to find it here later.{:else if $panel === 'Activity'}Mentions,
+            {#if $panel === 'Saved'}Save a message using its bookmark to find it here later.{:else if $panel === 'Activity' && filter.unreadActivity}No
+              unread activity matches these filters.{:else if $panel === 'Activity'}Mentions,
               replies to you, reactions to your messages and workspace DMs appear here.{:else if $panel === 'Search' && !filter.query}Search
               messages and files downloaded on this device.{:else}No matching messages loaded.{/if}
           </p>{/each}
@@ -606,3 +655,20 @@
     </div>
   </ModalFrame>
 {/if}
+
+<style>
+  .workspace-result-row {
+    display: grid;
+    min-width: 0;
+  }
+  .activity-result {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 4px;
+  }
+  .activity-read-action {
+    min-width: 42px;
+    min-height: 42px;
+    justify-content: center;
+  }
+</style>

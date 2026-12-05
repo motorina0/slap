@@ -22,6 +22,18 @@
     else workspacePanel.set(name === 'Files' ? 'Files & links' : name === 'Later' ? 'Saved' : name);
   }
   $: teamView = !!workspace && $workspaceEnabled && section === 'chats';
+  $: activityConversations = workspace
+    ? $state.inbox.filter((chat) => {
+        const direct = chat.type === 'user' && workspace.members.includes(chat.publicKey);
+        const channel = chat.id === workspace.id || workspace.channels.includes(chat.id);
+        return (direct && chat.unreadCount > 0) ||
+          ((direct || channel) && Number(chat.meta.unseen_reaction_count) > 0);
+      }).length
+    : 0;
+  $: activityBadge = activityConversations
+    ? activityConversations + (activityConversations === 1 ? ' conversation' : ' conversations') +
+      ' with unread direct messages or reactions'
+    : '';
   $: channelName = workspaceRoom?.id === workspace?.id ? 'general' : workspaceRoom?.name;
   $: workspaceDm = teamView && !publicLink && $state.selected?.type === 'user'
     ? $state.selected.id : '';
@@ -353,7 +365,8 @@
   });
   let section: 'chats' | 'contacts' | 'settings' = 'chats';
   let mobileThread = false;
-  let mobileViewport = matchMedia('(max-width: 767px)').matches;
+  let viewportWidth = window.innerWidth;
+  $: mobileViewport = viewportWidth < 768;
   let query = '';
   let profileSearch: ProfileSearchResults | undefined;
   let contactProfileSearch: ProfileSearchResults | undefined;
@@ -694,7 +707,7 @@
     if (!scrollArea || document.visibilityState !== 'visible' || !document.hasFocus()) return;
     const bounds = scrollArea.getBoundingClientRect();
     const chatId = $state.selected?.id;
-    if (!chatId) return;
+    if (!chatId || chatId !== visibleChatId) return;
     const ids = unseenReactionMessages
       .filter((message) => {
         if (markingReactions.has(message.id)) return false;
@@ -734,7 +747,7 @@
     try {
       const row = await chatDataService.getMessageByEventIdOrEditReference(hash.slice(9));
       if (nostr.getLoggedInPublicKeyHex() !== owner || location.hash !== hash || location.pathname !== '/chats') return;
-      const chat = row && chats.visibleChats.find(c => c.id === row.chat_public_key);
+      const chat = row && chats.inboxChats.find(c => c.id === row.chat_public_key);
       if (!chat || !row || row.meta.deleted || chats.isRequestChat(chat.id)) {
         reportActionFeedback({ message: 'This message is unavailable in your downloaded conversations.' });
         return;
@@ -806,11 +819,20 @@
     beforeEdit = null;
     void loadThread(currentId);
   }
+  $: workspaceCoversChat = teamView && !!$workspacePanel &&
+    ($workspacePanel !== 'Thread' || viewportWidth < 1100);
   $: visibleChatId =
-    section === 'chats' && !publicLink && !showRequests && (!mobileViewport || mobileThread)
+    section === 'chats' && !publicLink && !showRequests && !workspaceCoversChat && (!mobileViewport || mobileThread)
       ? ($state.selected?.id ?? null)
       : null;
   $: nostr.setAppLifecycleRouteChatId(visibleChatId);
+  let coveredChat = '';
+  $: if (workspaceCoversChat) coveredChat = $state.selected?.id ?? '';
+  else if (coveredChat) {
+    if (coveredChat === visibleChatId && document.visibilityState === 'visible' && document.hasFocus())
+      markOpenThreadRead(coveredChat);
+    coveredChat = '';
+  }
   $: if (notificationsReady && visibleChatId)
     void clearAndroidRelayNotificationForChat(visibleChatId).catch(fail);
   $: if (notificationsReady && publicLink && $publicState.address)
@@ -849,7 +871,9 @@
   }
   $: void prioritizeVisibleThread(visibleChatId);
   function mountThread(_node: HTMLDivElement) {
-    const id = chats.selectedChatId;
+    if (!workspaceCoversChat) markOpenThreadRead(chats.selectedChatId);
+  }
+  function markOpenThreadRead(id: string | null) {
     if (id)
       void chats
         .markAsRead(id)
@@ -1550,7 +1574,7 @@
 </script>
 
 <svelte:window
-  onresize={() => (mobileViewport = matchMedia('(max-width: 767px)').matches)}
+  bind:innerWidth={viewportWidth}
   onfocus={() => {
     scheduleVisibleReactions();
     resumeAndroidNotifications();
@@ -1594,9 +1618,20 @@
     {#if !compact || link.name !== 'Files'}
       <button class:nav-rail__btn={compact}
         class:current={currentDestination === link.name}
+        aria-label={link.name === 'Activity' ? 'Activity' : undefined}
+        aria-describedby={link.name === 'Activity' && activityBadge ? 'slap-activity-badge-' + compact : undefined}
+        title={link.name === 'Activity' && activityBadge ? activityBadge : undefined}
         aria-current={currentDestination === link.name ? 'page' : undefined}
         onclick={() => goToDestination(link.name)}>
-        <Icon name={link.icon} /><span>{link.name}{#if link.name === 'Later' && $dueReminders} <strong class="due-count" aria-label={$dueReminders + ($dueReminders === 1 ? ' reminder due' : ' reminders due')}>{$dueReminders}</strong>{/if}</span>
+        <Icon name={link.icon} /><span>{link.name}
+          {#if link.name === 'Activity' && activityConversations}
+            <strong class="due-count" aria-hidden="true">{activityConversations}</strong>
+          {:else if link.name === 'Later' && $dueReminders}
+            <strong class="due-count" aria-label={$dueReminders + ($dueReminders === 1 ? ' reminder due' : ' reminders due')}>{$dueReminders}</strong>
+          {/if}</span>
+        {#if link.name === 'Activity' && activityBadge}
+          <span id={'slap-activity-badge-' + compact} hidden>{activityBadge}</span>
+        {/if}
       </button>
     {/if}
   {/each}
