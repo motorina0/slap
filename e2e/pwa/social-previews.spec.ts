@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 const cards = [
-  { path: '/', card: 'anagram' },
+  { path: '/', card: 'Slap' },
   { path: '/join/chat.html', card: 'chat' },
   { path: '/join/call.html', card: 'call' },
   { path: '/chats/' + 'a'.repeat(64), card: 'profile' },
@@ -18,19 +18,19 @@ for (const card of cards) {
       const response = await page.goto(`http://127.0.0.1:5189${card.path}`);
       expect(response!.status()).toBe(200);
       await expect(page.locator('meta[property="og:title"]')).toHaveCount(1);
-      await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Anagram');
+      await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Slap');
       await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute(
         'content',
-        'Anagram',
+        'Slap',
       );
       await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
         'content',
         'summary_large_image',
       );
-      const image = 'https://anagram.chat/social/anagram-v2.jpg';
+      const image = '/social/slap-v1.jpg';
       await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', image);
       await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', image);
-      const asset = await page.request.get(`http://127.0.0.1:5189${new URL(image).pathname}`);
+      const asset = await page.request.get(`http://127.0.0.1:5189${image}`);
       expect(asset.headers()['content-type']).toBe('image/jpeg');
       expect((await asset.body()).subarray(0, 2).toString('hex')).toBe('ffd8');
       for (const selector of [
@@ -39,10 +39,10 @@ for (const card of cards) {
       ])
         await expect(page.locator(selector)).toHaveAttribute(
           'content',
-          'Private Groups, Chats & Calls',
+          'Team channels, threads and calls over Nostr',
         );
       if (card.path.startsWith('/join/'))
-        await expect(page.getByRole('link', { name: 'Open Anagram' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Open Slap' })).toBeVisible();
     } finally {
       await context.close();
     }
@@ -92,7 +92,7 @@ test('share entry pages preserve invitations with and without an offline PWA wor
 test('share entry pages never redirect to an arbitrary fragment URL', async ({ page }) => {
   await page.goto('/join/chat.html#https://example.org/');
   await expect(page.getByRole('heading', { name: 'Join chat', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Open Anagram' })).toHaveAttribute('href', '/');
+  await expect(page.getByRole('link', { name: 'Open Slap' })).toHaveAttribute('href', '/');
   await page.goto('/join/call.html#//example.org');
   await expect(page.getByRole('heading', { name: 'Join call', exact: true })).toBeVisible();
 });
